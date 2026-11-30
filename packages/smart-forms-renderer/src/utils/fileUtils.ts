@@ -25,45 +25,54 @@ export function getFileSize(fileSizeString: string) {
   return `${Math.round(+fileSizeString / 1024) / 1000}MB`;
 }
 
-const fileToBase64 = (file: File) =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.readAsDataURL(file);
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = reject;
-  });
+export type AttachmentFileError =
+  | 'attachmentTypeUnknown'
+  | 'attachmentEmpty'
+  | 'attachmentReadError';
 
-export async function createAttachmentAnswer(
-  file: File | null,
-  url: string,
-  fileName: string
-): Promise<Attachment | null> {
-  const trimmedUrl = url.trim();
+export async function readAttachmentFile(
+  file: File
+): Promise<Attachment | { error: AttachmentFileError }> {
+  const contentType = file.type.trim();
+  if (!contentType) {
+    return { error: 'attachmentTypeUnknown' };
+  }
 
-  if (!file && trimmedUrl === '') {
+  // An empty file has no data to store, and Attachment.data can't be an empty string.
+  if (file.size === 0) {
+    return { error: 'attachmentEmpty' };
+  }
+
+  try {
+    const data = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      // readAsDataURL returns "data:<mime>;base64,<data>", but Attachment.data is plain base64.
+      // The MIME type can contain commas and base64 can't, so the data starts after the last one.
+      reader.onload = () => {
+        const result = reader.result as string;
+        resolve(result.slice(result.lastIndexOf(',') + 1));
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    return { contentType, data, size: file.size };
+  } catch {
+    return { error: 'attachmentReadError' };
+  }
+}
+
+export function getAttachmentAnswer({ url, title, ...fields }: Attachment): Attachment | null {
+  const trimmedUrl = url?.trim();
+  if (!fields.data && !trimmedUrl) {
     return null;
   }
 
-  const attachment: Attachment = {};
-
-  if (file) {
-    try {
-      attachment.contentType = file.type;
-      attachment.data = (await fileToBase64(file)) as string;
-      attachment.size = file.size;
-    } catch (error) {
-      console.error(error);
-      return null;
-    }
-  }
-
+  const answer: Attachment = fields;
   if (trimmedUrl) {
-    attachment.url = trimmedUrl;
+    answer.url = trimmedUrl;
   }
-
-  if (fileName) {
-    attachment.title = fileName;
+  if (title) {
+    answer.title = title;
   }
-
-  return attachment;
+  return answer;
 }
