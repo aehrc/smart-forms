@@ -1,4 +1,4 @@
-import type { OperationOutcomeIssue } from 'fhir/r4';
+import type { Extension, OperationOutcomeIssue } from 'fhir/r4';
 import { createInvalidWarningIssue } from './operationOutcome';
 import type {
   TemplateExtractPath,
@@ -95,22 +95,59 @@ function addTemplateExtractContexts(
   if (templateExtractContextIndex !== -1) {
     const templateExtractContext = value[templateExtractContextIndex];
     const logicalPath = `${childPath}[${templateExtractContextIndex}]`;
-    if (templateExtractContext?.valueString) {
+    const contextExpression = getContextExpression(templateExtractContext);
+    if (contextExpression) {
       // e.g. Patient.identifier[0].extension[0]
       templateExtractPathMap.set(currentPath, {
-        contextPathTuple: [logicalPath, templateExtractContext.valueString],
+        contextPathTuple: [logicalPath, contextExpression.expression],
+        ...(contextExpression.name ? { contextName: contextExpression.name } : {}),
         valuePathMap: new Map<string, TemplateExtractValueEvaluation>()
       });
     } else {
       walkTemplateWarnings.push(
         createInvalidWarningIssue(
-          `Template ${templateId}: TemplateExtractContext extension found on ${logicalPath} but no valueString found.`
+          `Template ${templateId}: TemplateExtractContext extension found on ${logicalPath} has no valueString or text/fhirpath valueExpression.`
         )
       );
     }
   }
 
   return;
+}
+
+/**
+ * Reads the FHIRPath expression, and the optional variable name, from a `templateExtractContext` extension.
+ *
+ * SDC types the extension's `value[x]` as `string | Expression`:
+ * - `valueString` is evaluated as a FHIRPath expression.
+ * - `valueExpression` supports only FHIRPath, so its `language` must be `text/fhirpath` or absent.
+ *   If it has a `name`, that name is bound to each context result for the child value expressions.
+ *
+ * @param {Extension} templateExtractContext - The `templateExtractContext` extension.
+ * @returns The expression and optional name, or `null` if the extension has no usable FHIRPath expression.
+ */
+export function getContextExpression(
+  templateExtractContext: Extension
+): { expression: string; name?: string } | null {
+  if (
+    typeof templateExtractContext?.valueString === 'string' &&
+    templateExtractContext.valueString
+  ) {
+    return { expression: templateExtractContext.valueString };
+  }
+
+  const valueExpression = templateExtractContext?.valueExpression;
+  if (
+    typeof valueExpression?.expression === 'string' &&
+    valueExpression.expression &&
+    (!valueExpression.language || valueExpression.language === 'text/fhirpath')
+  ) {
+    return typeof valueExpression.name === 'string' && valueExpression.name
+      ? { expression: valueExpression.expression, name: valueExpression.name }
+      : { expression: valueExpression.expression };
+  }
+
+  return null;
 }
 
 /* TemplateExtractValue with templateExtractEntryPath */
@@ -235,7 +272,7 @@ function addTemplateExtractContextValues(
     } else {
       walkTemplateWarnings.push(
         createInvalidWarningIssue(
-          `Template ${templateId}: TemplateExtractContext extension found on ${logicalPath} but no valueString found.`
+          `Template ${templateId}: TemplateExtractValue extension found on ${logicalPath} but no valueString found.`
         )
       );
     }
@@ -366,7 +403,7 @@ function addTemplateExtractStandaloneValues(
     } else {
       walkTemplateWarnings.push(
         createInvalidWarningIssue(
-          `Template ${templateId}: TemplateExtractContext extension found on ${logicalPath} but no valueString found.`
+          `Template ${templateId}: TemplateExtractValue extension found on ${logicalPath} but no valueString found.`
         )
       );
     }

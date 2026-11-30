@@ -15,6 +15,7 @@ export function templateExtractPathMapToRecord(
   for (const [entryPath, templateExtractPath] of templateExtractPathMap.entries()) {
     templateExtractPaths[entryPath] = {
       contextPathTuple: templateExtractPath.contextPathTuple,
+      ...(templateExtractPath.contextName ? { contextName: templateExtractPath.contextName } : {}),
       valuePathMap: Object.fromEntries(templateExtractPath.valuePathMap) // convert inner Map to plain object
     };
   }
