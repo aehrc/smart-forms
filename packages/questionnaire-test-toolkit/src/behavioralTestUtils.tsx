@@ -25,7 +25,7 @@ import {
 } from '@aehrc/smart-forms-renderer';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { populateQuestionnaire, type FetchResourceCallback } from '@aehrc/sdc-populate';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { inAppExtract, type InAppExtractOutput } from '@aehrc/sdc-template-extract';
 import type { QuestionnaireResponse } from 'fhir/r4';
 import { terminologyServerUrl as defaultTerminologyServerUrl } from './behavioralTestConstants';
@@ -43,7 +43,7 @@ import type { BehavioralTestWrapperProps, RequestDefinition } from './behavioral
  * A saved `questionnaireResponse` may be supplied to resume or amend a form. Its answers take
  * precedence over newly generated population answers, while population still runs (when a patient
  * is supplied) to resolve launch context for expressions. `comparisonSourceResponse` switches the
- * Save button to modified-only extraction without rebuilding the form.
+ * Save button to modified-only extraction; changing only that prop does not rebuild the form.
  */
 export function BehavioralTestWrapper(props: BehavioralTestWrapperProps) {
   const {
@@ -76,15 +76,16 @@ export function BehavioralTestWrapper(props: BehavioralTestWrapperProps) {
   const queryClient = useRendererQueryClient();
   const [isPopulating, setIsPopulating] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
-  // Rejections thrown by the resource callback may be swallowed by the population module and
-  // reported only as a warning. Record them so an unexpected request still fails the harness.
-  const callbackError = useRef<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+    // Rejections thrown by the resource callback may be swallowed by the population module and
+    // reported only as a warning. Record them so an unexpected request still fails the harness.
+    let callbackError: string | null = null;
+
     const load = async () => {
       setIsPopulating(true);
       setInitError(null);
-      callbackError.current = null;
 
       try {
         // Saved answers take precedence over generated ones, but population still runs to
@@ -106,19 +107,23 @@ export function BehavioralTestWrapper(props: BehavioralTestWrapperProps) {
               try {
                 return await resourceCallback(query, requestConfig);
               } catch (error) {
-                callbackError.current = error instanceof Error ? error.message : String(error);
+                callbackError = error instanceof Error ? error.message : String(error);
                 throw error;
               }
             },
             fetchResourceRequestConfig: { sourceServerUrl: 'http://mock.example' }
           });
 
+          if (cancelled) {
+            return;
+          }
+
           const { populateSuccess, populateResult } = result;
           if (!populateSuccess || !populateResult) {
             throw new Error(
               'Population failed. ' +
-                (callbackError.current !== null
-                  ? `A resource request failed: ${callbackError.current || 'No error message was provided.'}`
+                (callbackError !== null
+                  ? `A resource request failed: ${callbackError || 'No error message was provided.'}`
                   : 'No issue details were reported by the population module.') +
                 ' The rendered form was not initialised and the Save button is not available.'
             );
@@ -126,9 +131,9 @@ export function BehavioralTestWrapper(props: BehavioralTestWrapperProps) {
 
           // A rejected request is a harness failure even when the population module tolerates
           // it and only reports a warning.
-          if (callbackError.current !== null) {
+          if (callbackError !== null) {
             throw new Error(
-              `Population request failed: ${callbackError.current || 'No error message was provided'}. ` +
+              `Population request failed: ${callbackError || 'No error message was provided'}. ` +
                 'The rendered form was not initialised and the Save button is not available.'
             );
           }
@@ -157,15 +162,23 @@ export function BehavioralTestWrapper(props: BehavioralTestWrapperProps) {
           });
         }
       } catch (error) {
-        setInitError(
-          error instanceof Error ? error.message : `Initialisation failed: ${String(error)}`
-        );
+        if (!cancelled) {
+          setInitError(
+            error instanceof Error ? error.message : `Initialisation failed: ${String(error)}`
+          );
+        }
       } finally {
-        setIsPopulating(false);
+        if (!cancelled) {
+          setIsPopulating(false);
+        }
       }
     };
 
     void load();
+
+    return () => {
+      cancelled = true;
+    };
   }, [
     questionnaire,
     questionnaireResponse,

@@ -50,6 +50,11 @@ population and in the renderer's launch context, so expressions and initial valu
 `%user`, `%context` or related variables work in tests. All three props are dependencies of the
 population effect: changing any of them repopulates the form.
 
+Props are compared by reference. A new reference for any prop except `comparisonSourceResponse`
+and `onExtractResult` rebuilds the form and discards unsaved edits, even if its content is the
+same. Keep props stable across re-renders, for example as constants outside the component. Inline
+values are fine when the wrapper is rendered only once.
+
 ## Tab selection
 
 `selectTab` is idempotent for accordion-style tabs: selecting a tab whose button already reports
@@ -104,8 +109,7 @@ or `Observation?code=8867-4&...`). Serve known queries with server-shaped search
 (an explicit empty Bundle for an expected empty search) and reject unexpected queries — the
 wrapper turns a rejected request into a visible initialisation failure even when the population
 module only warns. `requestDefinitions` remains the default adapter and the two are mutually
-exclusive; a patient is required for either. Keep callback references stable across re-renders
-unless you want a rebuild.
+exclusive; a patient is required for either.
 
 ## Repeat helpers
 

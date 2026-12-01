@@ -42,8 +42,8 @@ export interface BehavioralTestWrapperProps {
    * An optional baseline for modified-only extraction. When supplied, the Save button extracts
    * only changes relative to this response instead of extracting everything. It is independent
    * of the loaded response: the test supplies the baseline explicitly and the wrapper never
-   * refreshes it. Changing this prop updates the next extraction without rebuilding the form or
-   * losing unsaved edits.
+   * refreshes it. Changing only this prop updates the next extraction without rebuilding the form
+   * or losing unsaved edits.
    */
   comparisonSourceResponse?: QuestionnaireResponse;
   onExtractResult?: (extractResult: InAppExtractOutput) => void;
