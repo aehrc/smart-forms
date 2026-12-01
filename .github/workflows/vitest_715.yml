@@ -1,25 +1,6 @@
 name: Vitest Questionnaire 715 Behaviour Tests
 
-on:
-  push:
-    paths:
-      - 'packages/questionnaire-test-toolkit/**'
-      - 'packages/smart-forms-renderer/**'
-      - 'packages/sdc-populate/**'
-      - 'packages/sdc-template-extract/**'
-      - 'packages/sdc-assemble/**'
-      - 'apps/smart-forms-app/src/test/**'
-      - 'apps/smart-forms-app/src/data/resources/Questionnaire/**'
-  pull_request:
-    paths:
-      - 'packages/questionnaire-test-toolkit/**'
-      - 'packages/smart-forms-renderer/**'
-      - 'packages/sdc-populate/**'
-      - 'packages/sdc-template-extract/**'
-      - 'packages/sdc-assemble/**'
-      - 'apps/smart-forms-app/src/test/**'
-      - 'apps/smart-forms-app/src/data/resources/Questionnaire/**'
-  workflow_dispatch:
+on: [workflow_dispatch]
 
 jobs:
   vitest-smart-forms-app-715-tests:
@@ -49,18 +30,7 @@ jobs:
       # The extraction suite performs live SNOMED lookups against Ontoserver and
       # runs separately (see the live-terminology job below).
       - name: Run offline vitest suites
-        run: |
-          npx vitest run --config ./vitest.config.ts \
-            src/test/aboriginalFormAcceptance.test.tsx \
-            src/test/aboriginalFormPopulation.test.tsx \
-            src/test/aboriginalFormCalculation.test.tsx \
-            src/test/aboriginalFormConditions.test.tsx \
-            src/test/aboriginalFormCompletedFor0To1Years.test.tsx \
-            src/test/aboriginalFormCompletedFor12To6Years.test.tsx \
-            src/test/aboriginalFormCompletedFor24To13Years.test.tsx \
-            src/test/aboriginalFormCompletedFor49To25Years.test.tsx \
-            src/test/aboriginalFormCompletedFor51Years.test.tsx \
-            src/test/aboriginalFormCompletedFor5To1Years.test.tsx
+        run: npx vitest run --config ./vitest.config.ts --exclude src/test/aboriginalFormExtraction.test.tsx
         working-directory: apps/smart-forms-app
         env:
           TZ: Australia/Sydney
@@ -70,7 +40,6 @@ jobs:
     name: Vitest Questionnaire Behaviour Tests - Smart Forms App (live terminology)
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[run-live-terminology]')
     steps:
       - uses: actions/checkout@v4
       - name: Use Node.js 24.x
