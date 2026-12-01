@@ -767,10 +767,9 @@ describe('updateQrItemsInGroup', () => {
 
     updateQrItemsInGroup(null, qrRepeatGroup, questionnaireResponseOrQrItem, qItemsIndexMap);
 
-    // The logic actually keeps 2 items when reducing from 3 to 1 - replaces first, leaves third
-    expect(questionnaireResponseOrQrItem.item).toHaveLength(2);
+    // Reducing from 3 to 1 leaves only the new item (previously the third existing item was left behind)
+    expect(questionnaireResponseOrQrItem.item).toHaveLength(1);
     expect(questionnaireResponseOrQrItem.item?.[0].answer?.[0].valueString).toBe('new-value1');
-    expect(questionnaireResponseOrQrItem.item?.[1].answer?.[0].valueString).toBe('existing-value3');
   });
 
   it('should insert repeat group at correct position based on index', () => {
@@ -850,5 +849,83 @@ describe('updateQrItemsInGroup', () => {
     // Should not add repeat group items since linkId is not in index map
     expect(questionnaireResponseOrQrItem.item).toHaveLength(1);
     expect(questionnaireResponseOrQrItem.item?.[0].linkId).toBe('item-1');
+  });
+});
+
+describe('updateQrItemsInGroup - replacing a block of repeat group instances', () => {
+  const qItemsIndexMap = { before: 0, 'repeat-group': 1, after: 2 };
+
+  const instance = (value: string): QuestionnaireResponseItem => ({
+    linkId: 'repeat-group',
+    item: [{ linkId: 'note', answer: [{ valueString: value }] }]
+  });
+
+  function buildGroup(instanceValues: string[]): QuestionnaireResponseItem {
+    return {
+      linkId: 'group',
+      item: [
+        { linkId: 'before', answer: [{ valueString: 'b' }] },
+        ...instanceValues.map(instance),
+        { linkId: 'after', answer: [{ valueString: 'a' }] }
+      ]
+    };
+  }
+
+  // e.g. ['before:b', 'repeat-group:1', 'after:a']
+  function summarise(group: QuestionnaireResponseItem): string[] {
+    return (group.item ?? []).map(
+      (item) =>
+        `${item.linkId}:${item.answer?.[0]?.valueString ?? item.item?.[0]?.answer?.[0]?.valueString}`
+    );
+  }
+
+  it.each([
+    ['removes every instance', ['1', '2', '3'], [], ['before:b', 'after:a']],
+    [
+      'shrinks by more than one instance',
+      ['1', '2', '3'],
+      ['1'],
+      ['before:b', 'repeat-group:1', 'after:a']
+    ],
+    [
+      'shrinks by one instance',
+      ['1', '2', '3'],
+      ['1', '3'],
+      ['before:b', 'repeat-group:1', 'repeat-group:3', 'after:a']
+    ],
+    [
+      'replaces the same number of instances',
+      ['1', '2'],
+      ['x', 'y'],
+      ['before:b', 'repeat-group:x', 'repeat-group:y', 'after:a']
+    ],
+    [
+      'grows by more than one instance',
+      ['1'],
+      ['1', '2', '3'],
+      ['before:b', 'repeat-group:1', 'repeat-group:2', 'repeat-group:3', 'after:a']
+    ]
+  ])('%s without touching sibling items', (_, existing, updated, expected) => {
+    const group = buildGroup(existing);
+
+    updateQrItemsInGroup(
+      null,
+      { linkId: 'repeat-group', qrItems: updated.map(instance) },
+      group,
+      qItemsIndexMap
+    );
+
+    expect(summarise(group)).toEqual(expected);
+  });
+
+  it('removes every instance when the repeat group is the last item', () => {
+    const group: QuestionnaireResponseItem = {
+      linkId: 'group',
+      item: [{ linkId: 'before', answer: [{ valueString: 'b' }] }, instance('1'), instance('2')]
+    };
+
+    updateQrItemsInGroup(null, { linkId: 'repeat-group', qrItems: [] }, group, qItemsIndexMap);
+
+    expect(summarise(group)).toEqual(['before:b']);
   });
 });

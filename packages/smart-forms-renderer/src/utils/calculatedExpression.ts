@@ -37,6 +37,7 @@ import {
 } from './fhirpath';
 import { getQrItemsIndex, mapQItemsIndex } from './mapItem';
 import { createEmptyQrGroup, createEmptyQrItem, updateQrItemsInGroup } from './qrItem';
+import { qrItemHasItemsOrAnswer } from './manageForm';
 import dayjs from 'dayjs';
 import { updateQuestionnaireResponse } from './genericRecursive';
 import { deepEqual } from 'fast-equals';
@@ -372,25 +373,25 @@ function applyCalculatedExpressionValuesRecursive(
   qrItemOrItems: QuestionnaireResponseItem | QuestionnaireResponseItem[] | null,
   calculatedExpressions: Record<string, CalculatedExpression[]>
 ): QuestionnaireResponseItem | QuestionnaireResponseItem[] | null {
-  // For repeat groups
-  const hasMultipleAnswers = Array.isArray(qrItemOrItems);
-  if (hasMultipleAnswers) {
-    const updatedQrItems = applyCalculatedExpressionValuesInRepeatGroup(
-      qItem,
-      qrItemOrItems,
-      calculatedExpressions
-    );
-    return applyCalculatedExpressionValuesInNonLeafItem(
-      qItem,
-      updatedQrItems && updatedQrItems.length > 0
-        ? {
-            linkId: qItem.linkId,
-            text: qItem.text,
-            item: updatedQrItems
-          }
-        : null,
-      calculatedExpressions
-    );
+  // For repeat groups, apply to each instance separately so every instance keeps its own child items.
+  // With no instances yet, apply to the single blank instance the renderer displays - it is only
+  // added to the response if a calculated value lands in it.
+  // Instances left without items or answers are dropped, same as the renderer does on user edits.
+  if (Array.isArray(qrItemOrItems)) {
+    const qrItemInstances = qrItemOrItems.length > 0 ? qrItemOrItems : [null];
+
+    return qrItemInstances.flatMap((qrItemInstance) => {
+      const updatedQrItemInstance = applyCalculatedExpressionValuesRecursive(
+        qItem,
+        qrItemInstance,
+        calculatedExpressions
+      );
+      return updatedQrItemInstance &&
+        !Array.isArray(updatedQrItemInstance) &&
+        qrItemHasItemsOrAnswer(updatedQrItemInstance)
+        ? [updatedQrItemInstance]
+        : [];
+    });
   }
 
   let qrItem = qrItemOrItems;
@@ -413,7 +414,8 @@ function applyCalculatedExpressionValuesRecursive(
 
       // Update QR items in repeating group
       if (Array.isArray(updatedChildQRItemOrItems)) {
-        if (updatedChildQRItemOrItems.length > 0) {
+        // Also update when no instances are left, so instances emptied by a calculation are removed
+        if (updatedChildQRItemOrItems.length > 0 || qrItem) {
           // Lazily initialise qrItem so all children are added to the same group object
           if (!qrItem) {
             qrItem = structuredClone(createEmptyQrGroup(qItem));
@@ -446,49 +448,6 @@ function applyCalculatedExpressionValuesRecursive(
   }
 
   return applyCalculatedExpressionValuesInLeafItem(qItem, qrItem, calculatedExpressions);
-}
-
-/**
- * Recursively applies calculated expression values to items within a repeating (array) QuestionnaireResponse group.
- *
- * Iterates through each child QuestionnaireItem of the provided group, updating the corresponding QuestionnaireResponseItems
- * with evaluated calculated expressions as needed. This enables proper support for repeated groups within questionnaire structures.
- *
- * @param qItem - The QuestionnaireItem representing the repeat group (must have child items).
- * @param qrItems - The array of QuestionnaireResponseItems corresponding to the repeated items in the response.
- * @param calculatedExpressions - A mapping from linkId to array of CalculatedExpression objects to be applied.
- * @returns An array of updated QuestionnaireResponseItems, or null if none were updated.
- */
-function applyCalculatedExpressionValuesInRepeatGroup(
-  qItem: QuestionnaireItem,
-  qrItems: QuestionnaireResponseItem[],
-  calculatedExpressions: Record<string, CalculatedExpression[]>
-): QuestionnaireResponseItem[] | null {
-  if (!qItem.item) {
-    return [];
-  }
-
-  const indexMap = mapQItemsIndex(qItem);
-  const qrItemsByIndex = getQrItemsIndex(qItem.item, qrItems, indexMap);
-  const updatedQrItems: QuestionnaireResponseItem[] = [];
-
-  for (const [index, childQItem] of qItem.item.entries()) {
-    const childQRItemOrItems = qrItemsByIndex[index] ?? null;
-
-    const updatedChildQRItemOrItems = applyCalculatedExpressionValuesRecursive(
-      childQItem,
-      childQRItemOrItems,
-      calculatedExpressions
-    );
-
-    if (Array.isArray(updatedChildQRItemOrItems)) {
-      updatedQrItems.push(...updatedChildQRItemOrItems);
-    } else if (updatedChildQRItemOrItems) {
-      updatedQrItems.push(updatedChildQRItemOrItems);
-    }
-  }
-
-  return updatedQrItems.length > 0 ? updatedQrItems : null;
 }
 
 /**

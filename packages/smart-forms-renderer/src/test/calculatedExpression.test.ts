@@ -25,7 +25,12 @@ import {
   parseValueToAnswer,
   processCalculatedExpressions
 } from '../utils/calculatedExpression';
-import type { Questionnaire, QuestionnaireItem, QuestionnaireResponse } from 'fhir/r4';
+import type {
+  Questionnaire,
+  QuestionnaireItem,
+  QuestionnaireResponse,
+  QuestionnaireResponseItem
+} from 'fhir/r4';
 import type { CalculatedExpression } from '../interfaces/calculatedExpression.interface';
 // Import the mocked functions
 import fhirpath from 'fhirpath';
@@ -1378,5 +1383,187 @@ describe('calculated expression collections', () => {
       expect(values(response, 'single')).toEqual(expected);
       expect(values(response, 'values')).toEqual(expected);
     }
+  });
+});
+
+describe('calculated expressions in repeating groups (#2218)', () => {
+  const questionnaire: Questionnaire = {
+    resourceType: 'Questionnaire',
+    status: 'draft',
+    item: [
+      { linkId: 'source', type: 'string' },
+      {
+        linkId: 'repeat-group',
+        type: 'group',
+        repeats: true,
+        item: [
+          { linkId: 'note', type: 'string' },
+          { linkId: 'calc', type: 'string' }
+        ]
+      },
+      {
+        linkId: 'outer',
+        type: 'group',
+        item: [
+          {
+            linkId: 'inner-repeat',
+            type: 'group',
+            repeats: true,
+            item: [
+              { linkId: 'inner-note', type: 'string' },
+              { linkId: 'inner-calc', type: 'string' }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+
+  const source: QuestionnaireResponseItem = {
+    linkId: 'source',
+    answer: [{ valueString: 'abc' }]
+  };
+
+  const instance = (linkId: string, children: [string, string][], id?: string) => ({
+    ...(id && { id }),
+    linkId,
+    item: children.map(([childLinkId, value]) => ({
+      linkId: childLinkId,
+      answer: [{ valueString: value }]
+    }))
+  });
+
+  const calc = (value: string | null): Record<string, CalculatedExpression[]> => ({
+    calc: [{ from: 'item', expression: '%calc', value }],
+    'inner-calc': [{ from: 'item', expression: '%calc', value }]
+  });
+
+  const apply = (
+    items: QuestionnaireResponseItem[],
+    updated: Record<string, CalculatedExpression[]>,
+    previous: Record<string, CalculatedExpression[]> = {}
+  ) =>
+    applyCalculatedExpressionValuesToResponse(
+      questionnaire,
+      { resourceType: 'QuestionnaireResponse', status: 'in-progress', item: items },
+      {},
+      previous,
+      updated,
+      {},
+      'https://example.test/fhir'
+    );
+
+  // [linkId, valueString] of each child, per instance of the given repeat group
+  const instancesOf = (items: QuestionnaireResponseItem[] | undefined, linkId: string) =>
+    (items ?? [])
+      .filter((item) => item.linkId === linkId)
+      .map((item) => item.item?.map((child) => [child.linkId, child.answer?.[0]?.valueString]));
+
+  it('applies the value to every instance and keeps each instance’s other answers', async () => {
+    const result = await apply(
+      [
+        source,
+        instance('repeat-group', [['note', 'n1']], 'instance-1'),
+        instance('repeat-group', [['note', 'n2']], 'instance-2')
+      ],
+      calc('abc')
+    );
+
+    expect(instancesOf(result.item, 'repeat-group')).toEqual([
+      [
+        ['note', 'n1'],
+        ['calc', 'abc']
+      ],
+      [
+        ['note', 'n2'],
+        ['calc', 'abc']
+      ]
+    ]);
+    expect(
+      result.item?.filter((item) => item.linkId === 'repeat-group').map((item) => item.id)
+    ).toEqual(['instance-1', 'instance-2']);
+  });
+
+  it('creates the first instance when the repeat group has no instances', async () => {
+    const result = await apply([source], calc('abc'));
+
+    expect(instancesOf(result.item, 'repeat-group')).toEqual([[['calc', 'abc']]]);
+  });
+
+  it('does not create an instance when the calculated value is empty', async () => {
+    const result = await apply([source], calc(null));
+
+    expect(instancesOf(result.item, 'repeat-group')).toEqual([]);
+  });
+
+  it('removes the value when it becomes empty, dropping instances left with no answers', async () => {
+    const result = await apply(
+      [
+        source,
+        instance('repeat-group', [
+          ['note', 'n1'],
+          ['calc', 'abc']
+        ]),
+        instance('repeat-group', [['calc', 'abc']])
+      ],
+      calc(null),
+      calc('abc')
+    );
+
+    expect(instancesOf(result.item, 'repeat-group')).toEqual([[['note', 'n1']]]);
+  });
+
+  it('applies the value to each instance of a repeat group nested in a group', async () => {
+    const result = await apply(
+      [
+        source,
+        {
+          linkId: 'outer',
+          item: [
+            instance('inner-repeat', [['inner-note', 'n1']]),
+            instance('inner-repeat', [['inner-note', 'n2']])
+          ]
+        }
+      ],
+      calc('abc')
+    );
+
+    const outer = result.item?.find((item) => item.linkId === 'outer');
+    expect(instancesOf(outer?.item, 'inner-repeat')).toEqual([
+      [
+        ['inner-note', 'n1'],
+        ['inner-calc', 'abc']
+      ],
+      [
+        ['inner-note', 'n2'],
+        ['inner-calc', 'abc']
+      ]
+    ]);
+  });
+
+  it('creates the first instance of a repeat group nested in a group', async () => {
+    const result = await apply([source], calc('abc'));
+
+    const outer = result.item?.find((item) => item.linkId === 'outer');
+    expect(instancesOf(outer?.item, 'inner-repeat')).toEqual([[['inner-calc', 'abc']]]);
+  });
+
+  it('removes every instance of a nested repeat group left with no answers', async () => {
+    const result = await apply(
+      [
+        source,
+        {
+          linkId: 'outer',
+          item: [
+            instance('inner-repeat', [['inner-calc', 'abc']]),
+            instance('inner-repeat', [['inner-calc', 'abc']])
+          ]
+        }
+      ],
+      calc(null),
+      calc('abc')
+    );
+
+    expect(result.item?.find((item) => item.linkId === 'outer')).toBeUndefined();
   });
 });

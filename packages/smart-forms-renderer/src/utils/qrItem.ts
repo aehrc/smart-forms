@@ -195,39 +195,11 @@ export function updateQrItemsInGroup(
           repeatGroupItemCount++;
         }
 
-        // Replace each repeat group qrItem with their new counterparts
-        if (newQrItems.length === repeatGroupItemCount) {
-          for (let j = 0; j < newQrItems.length; j++) {
-            qrItems[i + j] = newQrItems[j];
-          }
-          break;
-        }
-
-        if (newQrItems.length > repeatGroupItemCount) {
-          // Replace each repeat group qrItem with their new counterparts,
-          // followed by adding an extra newQrItem behind the newly replaced qrItems
-          for (let j = 0, k = repeatGroupItemCount; j < newQrItems.length; j++, k--) {
-            if (k > 0) {
-              qrItems[i + j] = newQrItems[j];
-            } else {
-              qrItems.splice(i + j, 0, newQrItems[j]);
-            }
-          }
-          break;
-        }
-
-        if (newQrItems.length < repeatGroupItemCount) {
-          // Replace each repeat group qrItem with their new counterparts (except the last one),
-          // followed by deleting the last newQrItem which wasn't replaced
-          for (let j = 0; j < repeatGroupItemCount; j++) {
-            if (j <= newQrItems.length - 1) {
-              qrItems[i + j] = newQrItems[j];
-            } else {
-              qrItems.splice(i + j, 1);
-            }
-          }
-          break;
-        }
+        // Replace the whole block of existing repeat group qrItems with their new counterparts in one
+        // splice - this handles the same, more and fewer instances (including none) alike, and never
+        // touches the sibling items around the block
+        qrItems.splice(i, repeatGroupItemCount, ...newQrItems);
+        break;
       }
 
       // Add qrItem at its supposed position if its index is not present within qrGroup
