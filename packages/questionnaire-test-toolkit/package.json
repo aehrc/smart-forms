@@ -49,7 +49,7 @@
     "@aehrc/sdc-template-extract": "^1.0.16",
     "@testing-library/user-event": "^14.6.1",
     "@types/fhir": "^0.0.41",
-    "fhirpath": "^4.10.1"
+    "fhirpath": "^5.2.3"
   },
   "peerDependencies": {
     "@aehrc/smart-forms-renderer": "^1.5.0",
