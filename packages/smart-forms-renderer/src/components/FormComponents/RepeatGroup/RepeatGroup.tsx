@@ -73,7 +73,10 @@ function RepeatGroup(props: RepeatGroupProps) {
     const updatedRepeatGroups = [...repeatGroups];
 
     if (newQrItem.item) {
+      // The instance carries its row's id, so the row and the instance in the response share
+      // one stable id
       updatedRepeatGroups[index].qrItem = {
+        id: updatedRepeatGroups[index].id,
         linkId: newQrItem.linkId,
         text: newQrItem.text,
         item: newQrItem.item

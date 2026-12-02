@@ -150,7 +150,10 @@ function GroupTable(props: GroupTableProps) {
     const updatedTableRows = [...tableRows];
 
     if (newQrRow.item) {
+      // A repeat instance carries its row's id, so the row and the instance in the response share
+      // one stable id. A non-repeating gtable's single group item gets no id.
       updatedTableRows[index].qrItem = {
+        ...(isRepeated && { id: updatedTableRows[index].id }),
         linkId: newQrRow.linkId,
         text: newQrRow.text,
         item: newQrRow.item

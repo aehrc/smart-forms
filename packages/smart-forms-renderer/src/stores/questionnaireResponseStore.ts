@@ -30,6 +30,7 @@ import { validateForm } from '../utils/validate';
 import { questionnaireStore } from './questionnaireStore';
 import { createQuestionnaireResponseItemMap } from '../utils/questionnaireResponseStoreUtils/updatableResponseItems';
 import { generateUniqueId } from '../utils/extractObservation';
+import { assignRepeatIds } from '../utils/assignRepeatIds';
 
 function hasErrors(invalidItems: Record<string, OperationOutcome>): boolean {
   return Object.values(invalidItems).some((outcome) =>
@@ -43,8 +44,8 @@ function hasErrors(invalidItems: Record<string, OperationOutcome>): boolean {
  * Methods are usually used internally, but it is possible to use them externally to hook into the renderer for more fine-grain control.
  *
  * @property key - The React key of the questionnaireResponse, used internally for refreshing the BaseRenderer
- * @property sourceResponse - The original response created when the form is first initialised i.e. empty, pre-populated, opened saved draft
- * @property updatableResponse - The current state of the response that is being updated via form fields
+ * @property sourceResponse - The original response created when the form is first initialised i.e. empty, pre-populated, opened saved draft. It is kept as given, without the internal ids `updatableResponse` has
+ * @property updatableResponse - The current state of the response that is being updated via form fields. Every repeating group instance has an internal `item.id` and every answer of a repeating question an internal `answer.id` (see `assignRepeatIds()`), which `getResponse()` removes
  * @property updatableResponseItems - Key-value pair of updatableResponse items `Record<linkId, QR.item(s)>`
  * @property formChangesHistory - Array of form changes history in the form of deep-diff objects
  * @property invalidItems - Key-value pair of invalid items based on defined value constraints in the questionnaire `Record<errorKey, OperationOutcome>`. For items outside a repeating group the errorKey is the bare `linkId`. For items inside one or more repeating group instances it is `linkId///path`, where path is the dot-separated indices of the enclosing instances **within the QuestionnaireResponse** e.g. `myField///1`, or `myField///0.2` when nested — so each instance tracks its own errors instead of all instances sharing one key. Use `getValidationErrorKey()` / `getBaseLinkIdFromErrorKey()` from `utils/validateErrorKey` to build or parse a key rather than assuming a bare linkId
@@ -108,15 +109,17 @@ export const questionnaireResponseStore = createStore<QuestionnaireResponseStore
     },
     buildSourceResponse: (questionnaireResponse: QuestionnaireResponse) => {
       const sourceQuestionnaire = questionnaireStore.getState().sourceQuestionnaire;
-      const initialInvalidItems = validateForm(sourceQuestionnaire, questionnaireResponse);
+      // The source response is kept as given - only the updatable response gets repeat instance ids
+      const updatableResponse = assignRepeatIds(sourceQuestionnaire, questionnaireResponse);
+      const initialInvalidItems = validateForm(sourceQuestionnaire, updatableResponse);
 
       set(() => ({
         key: generateUniqueId('QR'),
         sourceResponse: questionnaireResponse,
-        updatableResponse: questionnaireResponse,
+        updatableResponse: updatableResponse,
         updatableResponseItems: createQuestionnaireResponseItemMap(
           sourceQuestionnaire,
-          questionnaireResponse
+          updatableResponse
         ),
         invalidItems: initialInvalidItems,
         requiredItemsIsHighlighted: false,
@@ -124,8 +127,9 @@ export const questionnaireResponseStore = createStore<QuestionnaireResponseStore
         responseHasErrors: hasErrors(initialInvalidItems)
       }));
     },
-    updateResponse: (updatedResponse: QuestionnaireResponse, isInitialUpdate: boolean) => {
+    updateResponse: (response: QuestionnaireResponse, isInitialUpdate: boolean) => {
       const sourceQuestionnaire = questionnaireStore.getState().sourceQuestionnaire;
+      const updatedResponse = assignRepeatIds(sourceQuestionnaire, response);
       const updatedInvalidItems = validateForm(sourceQuestionnaire, updatedResponse);
 
       set(() => {
@@ -155,15 +159,17 @@ export const questionnaireResponseStore = createStore<QuestionnaireResponseStore
     },
     setUpdatableResponseAsSaved: (savedResponse: QuestionnaireResponse) => {
       const sourceQuestionnaire = questionnaireStore.getState().sourceQuestionnaire;
-      const updatedInvalidItems = validateForm(sourceQuestionnaire, savedResponse);
+      // The source response is kept as given - only the updatable response gets repeat instance ids
+      const updatableResponse = assignRepeatIds(sourceQuestionnaire, savedResponse);
+      const updatedInvalidItems = validateForm(sourceQuestionnaire, updatableResponse);
 
       set(() => ({
         key: generateUniqueId('QR'),
         sourceResponse: savedResponse,
-        updatableResponse: savedResponse,
+        updatableResponse: updatableResponse,
         updatableResponseItems: createQuestionnaireResponseItemMap(
           sourceQuestionnaire,
-          savedResponse
+          updatableResponse
         ),
         formChangesHistory: [],
         invalidItems: updatedInvalidItems,
@@ -171,8 +177,9 @@ export const questionnaireResponseStore = createStore<QuestionnaireResponseStore
         responseHasErrors: hasErrors(updatedInvalidItems)
       }));
     },
-    setUpdatableResponseAsEmpty: (clearedResponse: QuestionnaireResponse) => {
+    setUpdatableResponseAsEmpty: (response: QuestionnaireResponse) => {
       const sourceQuestionnaire = questionnaireStore.getState().sourceQuestionnaire;
+      const clearedResponse = assignRepeatIds(sourceQuestionnaire, response);
       const updatedInvalidItems = validateForm(sourceQuestionnaire, clearedResponse);
 
       set(() => ({

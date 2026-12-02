@@ -31,7 +31,8 @@ function useInitialiseGroupTableRows(
 
     return qrItems.map((qrItem, index) => {
       return {
-        id: generateExistingRepeatId(linkId, index),
+        // Instances get their id from the store; the index-based id is only a fallback
+        id: qrItem.id ?? generateExistingRepeatId(linkId, index),
         qrItem: qrItem
       };
     });

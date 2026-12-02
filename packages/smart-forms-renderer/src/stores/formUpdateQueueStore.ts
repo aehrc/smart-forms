@@ -20,6 +20,7 @@ import type { QuestionnaireResponse } from 'fhir/r4';
 import { questionnaireStore } from './questionnaireStore';
 import { useQuestionnaireResponseStore } from './questionnaireResponseStore';
 import { createSelectors } from './selector';
+import { assignRepeatIds } from '../utils/assignRepeatIds';
 
 /**
  * A single form update task, representing a `QuestionnaireResponse` that should be processed.
@@ -96,7 +97,14 @@ export const formUpdateQueueStore = createStore<FormUpdateQueueStoreType>()((set
     set({ isProcessing: true });
 
     /* Process first task in the queue */
-    const { questionnaireResponse, isInitialUpdate = false } = queue[0];
+    const { isInitialUpdate = false } = queue[0];
+
+    // Assign repeat instance ids once here, so the immediate update and the expression updates
+    // below use the same ids
+    const questionnaireResponse = assignRepeatIds(
+      questionnaireStore.getState().sourceQuestionnaire,
+      queue[0].questionnaireResponse
+    );
 
     // Perform an immediate QR update first, then process expressions asynchronously
     updateResponse(questionnaireResponse, isInitialUpdate);

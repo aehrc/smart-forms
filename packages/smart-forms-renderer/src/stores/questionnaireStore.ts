@@ -56,6 +56,7 @@ import { terminologyServerStore } from './terminologyServerStore';
 import { createQuestionnaireModel } from '../utils/questionnaireStoreUtils/createQuestionnaireModel';
 import { getFirstVisibleTab } from '../utils/tabs';
 import { getFirstVisiblePage } from '../utils/page';
+import { assignRepeatIds } from '../utils/assignRepeatIds';
 
 /**
  * QuestionnaireStore properties and methods
@@ -523,6 +524,10 @@ export const questionnaireStore = createStore<QuestionnaireStoreType>()((set, ge
       defaultTerminologyServerUrl
     );
 
+    // Assign ids to any repeat instances the calculations created, before the response is stored,
+    // so the rest of this update carries the same ids as the store
+    lastUpdatedResponse = assignRepeatIds(sourceQuestionnaire, lastUpdatedResponse);
+
     // Perform an immediate QR update first, then process other expressions asynchronously
     updateResponse(lastUpdatedResponse, isInitialUpdate);
 
@@ -573,7 +578,10 @@ export const questionnaireStore = createStore<QuestionnaireStoreType>()((set, ge
         defaultTerminologyServerUrl
       );
 
-      lastUpdatedResponse = finalCalculatedResult.updatedResponse;
+      lastUpdatedResponse = assignRepeatIds(
+        sourceQuestionnaire,
+        finalCalculatedResult.updatedResponse
+      );
       updatedCalculatedExpressions = finalCalculatedResult.updatedCalculatedExpressions;
       updateResponse(lastUpdatedResponse, isInitialUpdate);
     }

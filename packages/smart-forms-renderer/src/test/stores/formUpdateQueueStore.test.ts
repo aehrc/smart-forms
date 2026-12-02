@@ -27,7 +27,19 @@ const mockUpdateResponse = jest.fn();
 jest.mock('../../stores/questionnaireStore', () => ({
   questionnaireStore: {
     getState: () => ({
-      updateExpressions: mockUpdateExpressions
+      updateExpressions: mockUpdateExpressions,
+      sourceQuestionnaire: {
+        resourceType: 'Questionnaire',
+        status: 'active',
+        item: [
+          {
+            linkId: 'repeat-group',
+            type: 'group',
+            repeats: true,
+            item: [{ linkId: 'note', type: 'string' }]
+          }
+        ]
+      }
     })
   }
 }));
@@ -133,6 +145,26 @@ describe('formUpdateQueueStore', () => {
 
       expect(mockUpdateResponse).not.toHaveBeenCalled();
       expect(mockUpdateExpressions).not.toHaveBeenCalled();
+    });
+
+    it('should give repeat instances ids once, and use the same ids for both updates', async () => {
+      const responseWithoutIds: QuestionnaireResponse = {
+        resourceType: 'QuestionnaireResponse',
+        status: 'in-progress',
+        item: [
+          { linkId: 'repeat-group', item: [{ linkId: 'note', answer: [{ valueString: 'n1' }] }] }
+        ]
+      };
+      formUpdateQueueStore.setState({
+        queue: [{ questionnaireResponse: responseWithoutIds, isInitialUpdate: false }],
+        isProcessing: false
+      });
+
+      await formUpdateQueueStore.getState()._startProcessing();
+
+      const storedResponse = mockUpdateResponse.mock.calls[0][0] as QuestionnaireResponse;
+      expect(storedResponse.item?.[0].id).toEqual(expect.stringMatching(/^repeat-group-repeat-/));
+      expect(mockUpdateExpressions).toHaveBeenCalledWith(storedResponse, false);
     });
 
     it('should not process when queue is empty', async () => {
