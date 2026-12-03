@@ -5,9 +5,11 @@ This log documents changes for [@aehrc/sdc-template-extract](https://www.npmjs.c
 
 Changelog only includes changes from version 1.0.6 onwards.
 
-## sdc-template-extract [Unreleased]
+## sdc-template-extract [1.0.17] - 2026-12-03
 #### Fixed
-- Modified-only extraction (with a `comparison-source-response`) now evaluates `%resource` and `%rootResource` against the comparison response when building the comparison resources. Previously they pointed at the current response, so answers read through `%resource` always compared as unchanged and their resources were dropped from the extracted bundle.
+- Modified-only extraction (with a `comparison-source-response`) now evaluates `%resource` and `%rootResource` against the comparison response when building the comparison resources. Previously they pointed at the current response, so answers read through `%resource` always compared as unchanged and their resources were dropped from the extracted bundle. See PR [#2133](https://github.com/aehrc/smart-forms/pull/2133)
+#### Changed
+- Upgraded `fhirpath` from 4.x to 5.x.
 
 ## sdc-template-extract [1.0.16] - 2026-09-10
 #### Fixed

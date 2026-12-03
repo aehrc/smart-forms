@@ -5,6 +5,15 @@ This log documents changes for [@aehrc/sdc-populate](https://www.npmjs.com/packa
 
 Changelog only includes changes from version 4.0.0 onwards.
 
+## [4.7.3] - 2026-12-03
+### Fixed
+- Fixed `$populate` ignoring `answerOption.initialSelected`, so defaults were lost whenever a form was pre-populated. An `initialExpression` that yields a value still takes precedence. See issue [#2195](https://github.com/aehrc/smart-forms/issues/2195)
+- Fixed number-typed values not matching `valueInteger` answerOptions. See PR [#2139](https://github.com/aehrc/smart-forms/pull/2139)
+- Fixed populated answers carrying extensions from the source resource (e.g. the AU-base medication-type extension on a `MedicationStatement` coding), which are not conformant on a `QuestionnaireResponse` answer. Extensions are now stripped from source-derived `Coding` and `Quantity` values, while Questionnaire-authored codings keep theirs. See issue [#2087](https://github.com/aehrc/smart-forms/issues/2087)
+- Fixed answers on items that also have child items not being filtered against their value set or answer options. See issue [#2121](https://github.com/aehrc/smart-forms/issues/2121)
+### Changed
+- Upgraded `fhirpath` from 4.x to 5.x.
+
 ## [4.7.2] - 2026-09-10
 ### Fixed
 - Fixed `$populate` silently dropping `open-choice` answers whose value is not present in `answerOption` - the FHIR spec allows open-choice items to hold answers outside the listed options. Also fixed several related answer-matching bugs: `Coding` values from FHIRPath expressions (e.g. `%condition.code.coding.first()`) are now matched against `answerOption`s by code/display instead of failing to match at all, `answerOption`s with a zero-valued `valueInteger` are matched correctly, and `Coding`s that legally omit `system` or `code` no longer fall back to an invalid `valueString`. See issue [#2096](https://github.com/aehrc/smart-forms/issues/2096)
