@@ -3,7 +3,7 @@
 This log documents changes for
 [@aehrc/questionnaire-test-toolkit](https://www.npmjs.com/package/@aehrc/questionnaire-test-toolkit).
 
-## Unreleased
+## 0.2.0 - 2026-12-03
 
 ### Changed
 
@@ -55,6 +55,10 @@ Except where another PR is linked, these changes and the entries below are from
   [date and leap-day guidance](./README.md#dates-and-clocks).
 - Fixed `invokeExtract` accepting a result from an earlier extraction. It now
   waits for the result of its own Save click.
+
+### Dependencies
+
+- Upgraded `fhirpath` from 4.x to 5.x.
 
 ## [0.1.0] - 2026-10-13
 

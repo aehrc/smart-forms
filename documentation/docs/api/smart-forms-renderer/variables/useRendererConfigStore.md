@@ -42,11 +42,11 @@
 
 #### use.enableWhenAsReadOnly()
 
-> **enableWhenAsReadOnly**: () => `boolean` \| `Set`\<`"string"` \| `"boolean"` \| `"group"` \| `"display"` \| `"question"` \| `"decimal"` \| `"integer"` \| `"date"` \| `"dateTime"` \| `"time"` \| `"text"` \| `"url"` \| `"choice"` \| `"open-choice"` \| `"attachment"` \| `"reference"` \| `"quantity"`\>
+> **enableWhenAsReadOnly**: () => `boolean` \| `Set`\<`"string"` \| `"boolean"` \| `"display"` \| `"group"` \| `"question"` \| `"decimal"` \| `"integer"` \| `"date"` \| `"dateTime"` \| `"time"` \| `"text"` \| `"url"` \| `"choice"` \| `"open-choice"` \| `"attachment"` \| `"reference"` \| `"quantity"`\>
 
 ##### Returns
 
-`boolean` \| `Set`\<`"string"` \| `"boolean"` \| `"group"` \| `"display"` \| `"question"` \| `"decimal"` \| `"integer"` \| `"date"` \| `"dateTime"` \| `"time"` \| `"text"` \| `"url"` \| `"choice"` \| `"open-choice"` \| `"attachment"` \| `"reference"` \| `"quantity"`\>
+`boolean` \| `Set`\<`"string"` \| `"boolean"` \| `"display"` \| `"group"` \| `"question"` \| `"decimal"` \| `"integer"` \| `"date"` \| `"dateTime"` \| `"time"` \| `"text"` \| `"url"` \| `"choice"` \| `"open-choice"` \| `"attachment"` \| `"reference"` \| `"quantity"`\>
 
 #### use.hideClearButton()
 
@@ -104,6 +104,14 @@
 
 > **rowGapPixels**: `number`
 
+#### use.locale()
+
+> **locale**: () => `string` \| `undefined`
+
+##### Returns
+
+`string` \| `undefined`
+
 #### use.readOnlyVisualStyle()
 
 > **readOnlyVisualStyle**: () => `"disabled"` \| `"readonly"`
@@ -111,6 +119,14 @@
 ##### Returns
 
 `"disabled"` \| `"readonly"`
+
+#### use.rendererStrings()
+
+> **rendererStrings**: () => [`RendererStrings`](../interfaces/RendererStrings.md)
+
+##### Returns
+
+[`RendererStrings`](../interfaces/RendererStrings.md)
 
 #### use.requiredIndicatorPosition()
 
