@@ -163,7 +163,8 @@ describe('populate', () => {
 
     // Outputs
     const mockResponse: QuestionnaireResponse = QRAboriginalTorresStraitIslanderHealthCheck;
-    const mockContext: Record<string, any> = FhirPathContextAboriginalTorresStraitIslanderHealthCheck;
+    const mockContext: Record<string, any> =
+      FhirPathContextAboriginalTorresStraitIslanderHealthCheck;
 
     (createFhirPathContext as jest.Mock).mockImplementation(async () => mockContext);
     (resolveLookupPromises as jest.Mock).mockImplementation(
