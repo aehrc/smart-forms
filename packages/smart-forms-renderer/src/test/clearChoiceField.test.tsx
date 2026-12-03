@@ -338,7 +338,7 @@ describe('clearing choice fields removes the answer from updatableResponse', () 
     };
 
     // Simulates the state after a user selects a condition in a repeat item row -
-    // the answer carries the internal repeat id assigned by useInitialiseRepeatAnswers
+    // the answer carries an internal repeat id
     const questionnaireResponse: QuestionnaireResponse = {
       resourceType: 'QuestionnaireResponse',
       status: 'in-progress',
