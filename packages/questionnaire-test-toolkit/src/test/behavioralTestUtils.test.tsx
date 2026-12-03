@@ -123,6 +123,35 @@ describe('BehavioralTestWrapper', () => {
     expect(await getInputText(second.container, 'Role location')).toBe('');
   });
 
+  test('preserves edits when extraction props change and population inputs stay stable', async () => {
+    const fetchResourceCallback = vi.fn(async () => roleOne);
+    const { container, rerender } = render(
+      <Form
+        patient={patient}
+        user={jane}
+        fhirContext={firstContext}
+        fetchResourceCallback={fetchResourceCallback}
+      />
+    );
+    await inputText(container, 'Practitioner name', 'Edited');
+    const requestCount = fetchResourceCallback.mock.calls.length;
+    expect(requestCount).toBeGreaterThan(0);
+
+    rerender(
+      <Form
+        patient={patient}
+        user={jane}
+        fhirContext={firstContext}
+        fetchResourceCallback={fetchResourceCallback}
+        comparisonSourceResponse={{ resourceType: 'QuestionnaireResponse', status: 'in-progress' }}
+        onExtractResult={() => {}}
+      />
+    );
+
+    expect(await getInputText(container, 'Practitioner name')).toBe('Edited');
+    expect(fetchResourceCallback).toHaveBeenCalledTimes(requestCount);
+  });
+
   test('rejects request definitions without a patient synchronously', () => {
     // React reports a caught render error to the console as well as throwing it to the caller.
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
