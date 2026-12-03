@@ -4,14 +4,15 @@ on: [workflow_dispatch]
 
 jobs:
   vitest-smart-forms-app-715-tests:
-    name: Vitest Questionnaire Behaviour Tests - Smart Forms App
+    name: Vitest Questionnaire Behaviour Tests - Smart Forms App (offline)
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: Use Node.js 20.x
+      - name: Use Node.js 24.x
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - name: Install dependencies
         run: npm ci
@@ -24,6 +25,43 @@ jobs:
           npm run build -w packages/smart-forms-renderer
           npm run build -w packages/questionnaire-test-toolkit
 
-      - name: Run vitest tests
-        run: npm run test-715 -w apps/smart-forms-app
+      # Deterministic, offline suites: acceptance, population, calculation,
+      # conditions and completed-form scenarios use fixture-based population.
+      # The extraction suite performs live SNOMED lookups against Ontoserver and
+      # runs separately (see the live-terminology job below).
+      - name: Run offline vitest suites
+        run: npx vitest run --config ./vitest.config.ts --exclude src/test/aboriginalFormExtraction.test.tsx
+        working-directory: apps/smart-forms-app
+        env:
+          TZ: Australia/Sydney
+      - uses: codecov/codecov-action@v4
+
+  vitest-smart-forms-app-715-live-terminology:
+    name: Vitest Questionnaire Behaviour Tests - Smart Forms App (live terminology)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build workspace packages (monorepo dependencies)
+        run: |
+          npm run build -w packages/sdc-assemble
+          npm run build -w packages/sdc-populate
+          npm run build -w packages/sdc-template-extract
+          npm run build -w packages/smart-forms-renderer
+          npm run build -w packages/questionnaire-test-toolkit
+
+      # Requires network access to the public Ontoserver for SNOMED lookups.
+      - name: Run extraction suite with live terminology
+        run: npx vitest run --config ./vitest.config.ts src/test/aboriginalFormExtraction.test.tsx
+        working-directory: apps/smart-forms-app
+        env:
+          TZ: Australia/Sydney
       - uses: codecov/codecov-action@v4

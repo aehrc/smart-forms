@@ -6,6 +6,8 @@
 | ------ | ------ |
 | [BuildFormParams](interfaces/BuildFormParams.md) | Parameters for `buildForm()`. |
 | [CalculatedExpression](interfaces/CalculatedExpression.md) | CalculatedExpression interface |
+| [FetchTerminologyCallback](interfaces/FetchTerminologyCallback.md) | To define a method to fetch resources from the FHIR server with a given query string Method should be able to handle both absolute urls and query strings |
+| [FetchTerminologyRequestConfig](interfaces/FetchTerminologyRequestConfig.md) | - |
 | [ItemToRepopulate](interfaces/ItemToRepopulate.md) | Represents an item within a questionnaire that can be re-populated with updated data from the patient record. |
 | [LaunchContext](interfaces/LaunchContext.md) | LaunchContext interface |
 | [QItemOverrideComponentProps](interfaces/QItemOverrideComponentProps.md) | - |
@@ -13,12 +15,15 @@
 | [QuestionnaireStoreType](interfaces/QuestionnaireStoreType.md) | QuestionnaireStore properties and methods Properties can be accessed for fine-grain details. Methods are usually used internally, using them from an external source is not recommended. |
 | [RendererConfig](interfaces/RendererConfig.md) | RendererConfig interface Provides fine-grained control over the styling and behaviour of the renderer. |
 | [RendererConfigStoreType](interfaces/RendererConfigStoreType.md) | RendererConfigStore properties and methods |
+| [RendererStrings](interfaces/RendererStrings.md) | RendererStrings is the catalog of user-facing strings that the renderer itself provides (the renderer "chrome"), as opposed to text that comes from the Questionnaire resource (e.g. `item.text`, `answerOption.display`). |
 | [RepopulateFormParams](interfaces/RepopulateFormParams.md) | Parameters for `repopulateForm()`. |
 | [SdcUiOverrideComponentProps](interfaces/SdcUiOverrideComponentProps.md) | - |
 | [SmartConfigStoreType](interfaces/SmartConfigStoreType.md) | SmartConfigStore properties and methods Properties can be accessed for fine-grain details. Methods are usually used internally, using them from an external source is not recommended. |
 | [SmartFormsRendererProps](interfaces/SmartFormsRendererProps.md) | SmartFormsRenderer properties |
-| [TerminologyServerStoreType](interfaces/TerminologyServerStoreType.md) | TerminologyServerStore properties and methods Properties can be accessed for fine-grain details. Methods are usually used internally, using them from an external source is not recommended. |
+| [TerminologyRequestOptions](interfaces/TerminologyRequestOptions.md) | Options that control how the renderer talks to a terminology server. Every property is optional, anything left out keeps its current value. Passing `fetchTerminologyCallback` explicitly as `undefined` or `null` clears it and restores the built-in transport. |
+| [TerminologyServerStoreType](interfaces/TerminologyServerStoreType.md) | TerminologyServerStore properties and methods Properties can be accessed for fine-grain details. Methods are usually used internally. The exceptions are `setUrl` and `setRequestOptions` (with their reset counterparts), which are the supported public entry points for configuring the terminology server URL and the terminology transport. |
 | [UseResponsiveProps](interfaces/UseResponsiveProps.md) | Props for the useResponsive() hook - used to determine if the screen size matches a given breakpoint query. |
+| [ValidationFeedbackWithSeverity](interfaces/ValidationFeedbackWithSeverity.md) | - |
 | [Variables](interfaces/Variables.md) | Variables interface |
 | [VariableXFhirQuery](interfaces/VariableXFhirQuery.md) | VariableXFhirQuery interface |
 
@@ -26,6 +31,7 @@
 
 | Type Alias | Description |
 | ------ | ------ |
+| [FeedbackSeverity](type-aliases/FeedbackSeverity.md) | - |
 | [Tab](type-aliases/Tab.md) | Tab interface |
 | [Tabs](type-aliases/Tabs.md) | Key-value pair of tabs `Record<linkId, Tab>` |
 
@@ -34,6 +40,7 @@
 | Variable | Description |
 | ------ | ------ |
 | [BooleanField](variables/BooleanField.md) | - |
+| [defaultRendererStrings](variables/defaultRendererStrings.md) | Default (English) renderer strings. Acts as the base that every locale and override is merged on top of, so it must contain a value for every key. |
 | [FullWidthFormComponentBox](variables/FullWidthFormComponentBox.md) | - |
 | [ItemLabel](variables/ItemLabel.md) | - |
 | [questionnaireResponseStore](variables/questionnaireResponseStore.md) | QuestionnaireResponse state management store which contains all properties and methods to manage the state of the questionnaireResponse. This is the vanilla version of the store which can be used in non-React environments. |
@@ -67,11 +74,13 @@
 | [destroyForm](functions/destroyForm.md) | Destroy the form to clean up the questionnaire and questionnaireResponse stores. |
 | [extractObservationBased](functions/extractObservationBased.md) | Extract an array of Observations from a QuestionnaireResponse and its source Questionnaire. |
 | [generateItemsToRepopulate](functions/generateItemsToRepopulate.md) | Compare latest data from the server with the current QuestionnaireResponse and decide items to re-populate |
+| [getBaseLinkIdFromErrorKey](functions/getBaseLinkIdFromErrorKey.md) | Recovers the base `linkId` from an instance-scoped validation error key produced by [getValidationErrorKey](functions/getValidationErrorKey.md). Useful for consumers that need to map error keys back to Questionnaire items (e.g. finding which tab contains the first error). |
 | [getDecimalPrecision](functions/getDecimalPrecision.md) | Check if the decimal value has a quantity precision for the decimal value |
 | [getQrItemsIndex](functions/getQrItemsIndex.md) | Generate an array of QuestionnaireResponseItems corresponding to its QuestionnaireItem indexes an array. QuestionnaireItems without a corresponding QuestionnaireResponseItem is set as undefined. i.e. QItems = [QItem0, QItem1, QItem2]. Only QItem0 and QItem2 have QrItems Generated array: [QrItem0, undefined, QrItem2] Note: There's a bug where if the qItems are child items from a repeat group, the function fails at the isRepeatGroup line. Ensure that repeat groups are handled prior to calling this function. |
 | [getQuestionnaireItem](functions/getQuestionnaireItem.md) | - |
 | [getResponse](functions/getResponse.md) | Get the filled QuestionnaireResponse at its current state. If no changes have been made to the form, the initial QuestionnaireResponse is returned. |
 | [getSectionHeading](functions/getSectionHeading.md) | Returns the section heading text for a given linkId in a questionnaire, used to label tab sections. |
+| [getValidationErrorKey](functions/getValidationErrorKey.md) | Builds the key used to store/look up a validation OperationOutcome in `invalidItems`. |
 | [GridGroup](functions/GridGroup.md) | Main component to render a Group Grid (grid) Questionnaire item. |
 | [GroupItem](functions/GroupItem.md) | - |
 | [GroupTable](functions/GroupTable.md) | Main component to render a Group Table (gtable) Questionnaire item. |
@@ -96,6 +105,7 @@
 | [RepeatItem](functions/RepeatItem.md) | Main component to render a repeating, non-group Questionnaire item. Repeat answer instances (including empty ones) are tracked in local state, similar to RepeatGroup and GroupTable - only answers with values are emitted to the QuestionnaireResponse. |
 | [repopulateForm](functions/repopulateForm.md) | Re-populate the form with a provided (already filled) QuestionnaireResponse. |
 | [repopulateResponse](functions/repopulateResponse.md) | Re-populate checked items in the re-population dialog into the current QuestionnaireResponse |
+| [resolveRendererStrings](functions/resolveRendererStrings.md) | Resolve the effective renderer strings for the given consumer-supplied partial catalog. |
 | [SingleItem](functions/SingleItem.md) | Main component to render a repeating, non-group Questionnaire item. Store and manages the state of multiple instances of SingleItem in a repeating item. |
 | [SmartFormsRenderer](functions/SmartFormsRenderer.md) | A self-initialising wrapper around the BaseRenderer rendering engine. |
 | [speedDialOverride](functions/speedDialOverride.md) | - |
@@ -109,5 +119,6 @@
 | [useRendererQueryClient](functions/useRendererQueryClient.md) | Default QueryClient used by the renderer. You can customise your own QueryClient with your own options, use v5 of @tanstack/react-query. |
 | [useRenderingExtensions](functions/useRenderingExtensions.md) | - |
 | [useResponsive](functions/useResponsive.md) | A hook to determine if the screen size matches a given breakpoint query. |
-| [useValidationFeedback](functions/useValidationFeedback.md) | - |
+| [~~useValidationFeedback~~](functions/useValidationFeedback.md) | - |
+| [useValidationFeedbackSeverity](functions/useValidationFeedbackSeverity.md) | Returns both the human-readable validation feedback message and its severity (`'error'` or `'warning'`), allowing field components to style advisory warnings differently from blocking errors. |
 | [useValueSetCodings](functions/useValueSetCodings.md) | - |

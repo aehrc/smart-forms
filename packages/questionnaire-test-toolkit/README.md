@@ -50,9 +50,81 @@ population and in the renderer's launch context, so expressions and initial valu
 `%user`, `%context` or related variables work in tests. All three props are dependencies of the
 population effect: changing any of them repopulates the form.
 
+Props are compared by reference. A new reference for any prop except `comparisonSourceResponse`
+and `onExtractResult` rebuilds the form and discards unsaved edits, even if its content is the
+same. Keep props stable across re-renders, for example as constants outside the component. Inline
+values are fine when the wrapper is rendered only once.
+
+## Tab selection
+
 `selectTab` is idempotent for accordion-style tabs: selecting a tab whose button already reports
 `aria-expanded="true"` leaves it open instead of collapsing it. Tabs without an
 `aria-expanded` attribute keep the ordinary click behaviour.
+
+On desktop, `selectTab` waits for the renderer to focus the new panel's first heading before
+returning, so that focus does not interrupt the next interaction. It skips this wait when
+`disableHeadingFocusOnTabSwitch` is set, the panel has no heading, or the tab is a small-screen
+section that expands in place.
+
+## Saved responses and comparison extraction
+
+`questionnaireResponse` loads a saved response, e.g. to resume an in-progress form or amend a
+completed one. Without a patient the form renders the saved answers as-is. With a patient,
+population still runs to resolve patient/user/FHIR launch context, but the saved answers take
+precedence over newly generated ones; calculated expressions resolve from the populated context
+as they do in production. Generated answers are never merged into the saved response. Changing
+`questionnaireResponse` rebuilds the form from the new response.
+
+`comparisonSourceResponse` switches the Save button from full extraction to modified-only
+extraction against that baseline. It is independent of the loaded response — production prepares
+its comparison through fresh population, and the test supplies that baseline explicitly.
+Changing only `comparisonSourceResponse` updates the next extraction without rebuilding the form
+or losing unsaved edits.
+
+Both responses are cloned before use, so caller-owned fixtures are never mutated by the wrapper,
+population, or extraction.
+
+## Initialisation failures
+
+A failed initialisation renders a visible error (a `[data-testid="toolkit-init-error"]` element
+with the failure reason) and no Save button. This includes a failed population step, even when a
+saved response was supplied. Rejected population callbacks fail even if their error message is empty.
+
+## Dates and clocks
+
+`getBirthDateForAge(ageInYears)` returns the intended local calendar date for the process
+timezone. Suites should run with a fixed `TZ` (e.g. `TZ=Australia/Sydney`) and, for
+date-sensitive assertions, control the clock. Use Date-only clock control so the renderer's
+debounced store updates and Testing Library timers continue to run. Clinical age policies
+(especially leap-day handling) should use explicit DOB fixtures rather than
+`getBirthDateForAge`. Invalid target dates, such as 29 February in a non-leap year,
+roll over according to the JavaScript `Date` constructor.
+
+## Strict population fixtures and request spies
+
+`fetchResourceCallback` is the seam for suite-owned population fixtures: the callback receives
+the exact query URL population issues (e.g.
+`QuestionnaireResponse?questionnaire=...&status=completed&_count=1&_sort=-authored&patient=...`
+or `Observation?code=8867-4&...`). Serve known queries with server-shaped searchset Bundles
+(an explicit empty Bundle for an expected empty search) and reject unexpected queries — the
+wrapper turns a rejected request into a visible initialisation failure even when the population
+module only warns. `requestDefinitions` remains the default adapter and the two are mutually
+exclusive; a patient is required for either.
+
+## Repeat helpers
+
+`addRepeatInstance(scope, linkIdOrLabel)` adds an instance to a repeat group, a `gtable` or a
+repeated question, and works out which of the three it is from the rendered form. It returns the
+new instance (the group instance, table row or answer), which can be passed directly to the
+scoped input helpers:
+`inputText(await addRepeatInstance(container, 'Medications'), 'Medication name', 'Ibuprofen')`.
+`removeRepeatInstance(instance)` removes one instance with its own remove button, and rejects
+any other element, including one nested inside an instance.
+
+Nested collections' buttons are never matched by accident. A hidden or disabled Add or Remove
+button fails without modifying sibling or enclosing collections. If the same nested repeat
+appears in multiple outer instances, pass the relevant outer instance as the scope; an ambiguous
+collection match is rejected before clicking.
 
 ## Notes for maintainers
 
@@ -71,11 +143,13 @@ or deleting it breaks that suite. (An earlier revision of this file called it "p
 the grounds that every suite mocks `fhirclient` to return `{}`. That is untrue of the file above,
 which is the one place the constant has an observable effect.)
 
-**The input helpers use `fireEvent`, which cannot see `readOnly`, `disabled` or `pointer-events`.**
-A test written with them can therefore assert an interaction a real user cannot perform: a click on
-a read-only control is a silent no-op, and `inputText` writes into a read-only field successfully.
-Both have been observed in practice. If a test passes but the behaviour looks impossible, check
-whether the item or an ancestor is `readOnly` before trusting the green.
+**The input helpers reject impossible interactions.** `inputText`, `checkCheckBox`, `inputFile`,
+`inputDateTime`, `checkRadioOption`, `checkCheckboxOption`, `chooseSelectOption`,
+`chooseQuantityOption` and `inputOpenChoiceOtherText` fail with the question identifier and
+reason when the target control is disabled, read-only, or inside a disabled fieldset. `fireEvent`
+cannot see these states, so a test written against a read-only control now fails loudly instead
+of silently performing an interaction a real user cannot. If a test passes but the behaviour
+looks impossible, check whether the item or an ancestor is `readOnly` before trusting the green.
 
 **A near-duplicate exists.** `packages/smart-forms-renderer/src/stories/testUtils.ts` is a longer
 copy of the same helpers, despite a comment in the original asserting the two are identical.

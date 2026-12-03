@@ -30,7 +30,7 @@ RendererConfigStore properties and methods
 
 ### enableWhenAsReadOnly
 
-> **enableWhenAsReadOnly**: `boolean` \| `Set`\<`"string"` \| `"boolean"` \| `"group"` \| `"display"` \| `"question"` \| `"decimal"` \| `"integer"` \| `"date"` \| `"dateTime"` \| `"time"` \| `"text"` \| `"url"` \| `"choice"` \| `"open-choice"` \| `"attachment"` \| `"reference"` \| `"quantity"`\>
+> **enableWhenAsReadOnly**: `boolean` \| `Set`\<`"string"` \| `"boolean"` \| `"display"` \| `"group"` \| `"question"` \| `"decimal"` \| `"integer"` \| `"date"` \| `"dateTime"` \| `"time"` \| `"text"` \| `"url"` \| `"choice"` \| `"open-choice"` \| `"attachment"` \| `"reference"` \| `"quantity"`\>
 
 ***
 
@@ -80,9 +80,21 @@ RendererConfigStore properties and methods
 
 ***
 
+### locale
+
+> **locale**: `string` \| `undefined`
+
+***
+
 ### readOnlyVisualStyle
 
 > **readOnlyVisualStyle**: `"disabled"` \| `"readonly"`
+
+***
+
+### rendererStrings
+
+> **rendererStrings**: [`RendererStrings`](RendererStrings.md)
 
 ***
 

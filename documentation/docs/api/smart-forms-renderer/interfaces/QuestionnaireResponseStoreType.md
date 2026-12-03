@@ -60,7 +60,7 @@ Used to highlight invalid items and show error feedback in the UI
 
 > **invalidItems**: `Record`\<`string`, `OperationOutcome`\>
 
-Key-value pair of invalid items based on defined value constraints in the questionnaire `Record<linkId, OperationOutcome>`
+Key-value pair of invalid items based on defined value constraints in the questionnaire `Record<errorKey, OperationOutcome>`. For items outside a repeating group the errorKey is the bare `linkId`. For items inside one or more repeating group instances it is `linkId///path`, where path is the dot-separated indices of the enclosing instances **within the QuestionnaireResponse** e.g. `myField///1`, or `myField///0.2` when nested — so each instance tracks its own errors instead of all instances sharing one key. Use `getValidationErrorKey()` / `getBaseLinkIdFromErrorKey()` from `utils/validateErrorKey` to build or parse a key rather than assuming a bare linkId
 
 ***
 

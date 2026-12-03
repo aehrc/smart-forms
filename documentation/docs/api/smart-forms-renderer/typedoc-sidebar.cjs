@@ -18,6 +18,16 @@ const typedocSidebar = {
         },
         {
           type: "doc",
+          id: "api/smart-forms-renderer/interfaces/FetchTerminologyCallback",
+          label: "FetchTerminologyCallback"
+        },
+        {
+          type: "doc",
+          id: "api/smart-forms-renderer/interfaces/FetchTerminologyRequestConfig",
+          label: "FetchTerminologyRequestConfig"
+        },
+        {
+          type: "doc",
           id: "api/smart-forms-renderer/interfaces/ItemToRepopulate",
           label: "ItemToRepopulate"
         },
@@ -53,6 +63,11 @@ const typedocSidebar = {
         },
         {
           type: "doc",
+          id: "api/smart-forms-renderer/interfaces/RendererStrings",
+          label: "RendererStrings"
+        },
+        {
+          type: "doc",
           id: "api/smart-forms-renderer/interfaces/RepopulateFormParams",
           label: "RepopulateFormParams"
         },
@@ -73,6 +88,11 @@ const typedocSidebar = {
         },
         {
           type: "doc",
+          id: "api/smart-forms-renderer/interfaces/TerminologyRequestOptions",
+          label: "TerminologyRequestOptions"
+        },
+        {
+          type: "doc",
           id: "api/smart-forms-renderer/interfaces/TerminologyServerStoreType",
           label: "TerminologyServerStoreType"
         },
@@ -80,6 +100,11 @@ const typedocSidebar = {
           type: "doc",
           id: "api/smart-forms-renderer/interfaces/UseResponsiveProps",
           label: "UseResponsiveProps"
+        },
+        {
+          type: "doc",
+          id: "api/smart-forms-renderer/interfaces/ValidationFeedbackWithSeverity",
+          label: "ValidationFeedbackWithSeverity"
         },
         {
           type: "doc",
@@ -97,6 +122,11 @@ const typedocSidebar = {
       type: "category",
       label: "Type Aliases",
       items: [
+        {
+          type: "doc",
+          id: "api/smart-forms-renderer/type-aliases/FeedbackSeverity",
+          label: "FeedbackSeverity"
+        },
         {
           type: "doc",
           id: "api/smart-forms-renderer/type-aliases/Tab",
@@ -117,6 +147,11 @@ const typedocSidebar = {
           type: "doc",
           id: "api/smart-forms-renderer/variables/BooleanField",
           label: "BooleanField"
+        },
+        {
+          type: "doc",
+          id: "api/smart-forms-renderer/variables/defaultRendererStrings",
+          label: "defaultRendererStrings"
         },
         {
           type: "doc",
@@ -266,6 +301,11 @@ const typedocSidebar = {
         },
         {
           type: "doc",
+          id: "api/smart-forms-renderer/functions/getBaseLinkIdFromErrorKey",
+          label: "getBaseLinkIdFromErrorKey"
+        },
+        {
+          type: "doc",
           id: "api/smart-forms-renderer/functions/getDecimalPrecision",
           label: "getDecimalPrecision"
         },
@@ -288,6 +328,11 @@ const typedocSidebar = {
           type: "doc",
           id: "api/smart-forms-renderer/functions/getSectionHeading",
           label: "getSectionHeading"
+        },
+        {
+          type: "doc",
+          id: "api/smart-forms-renderer/functions/getValidationErrorKey",
+          label: "getValidationErrorKey"
         },
         {
           type: "doc",
@@ -411,6 +456,11 @@ const typedocSidebar = {
         },
         {
           type: "doc",
+          id: "api/smart-forms-renderer/functions/resolveRendererStrings",
+          label: "resolveRendererStrings"
+        },
+        {
+          type: "doc",
           id: "api/smart-forms-renderer/functions/SingleItem",
           label: "SingleItem"
         },
@@ -477,7 +527,13 @@ const typedocSidebar = {
         {
           type: "doc",
           id: "api/smart-forms-renderer/functions/useValidationFeedback",
-          label: "useValidationFeedback"
+          label: "useValidationFeedback",
+          className: "typedoc-sidebar-item-deprecated"
+        },
+        {
+          type: "doc",
+          id: "api/smart-forms-renderer/functions/useValidationFeedbackSeverity",
+          label: "useValidationFeedbackSeverity"
         },
         {
           type: "doc",
