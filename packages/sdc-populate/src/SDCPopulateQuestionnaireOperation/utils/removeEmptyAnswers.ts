@@ -70,38 +70,80 @@ export function removeEmptyAnswersFromItemRecursive(
     return null;
   }
 
-  // Process items with child items
+  // Groups nest their child items within item.item
+  const updatedChildQrItems = removeEmptyAnswersFromChildItems(qItem, qrItem.item ?? []);
+
+  // Questions nest their child items within each answer (answer[].item)
+  const answers = qrItem.answer?.map((answer) =>
+    removeEmptyAnswersFromAnswerChildItems(qItem, answer)
+  );
+
+  // Construct updated qrItem
+  return removeEmptyAnswersFromItem(
+    qItem,
+    { ...qrItem, ...(answers && { answer: answers }) },
+    updatedChildQrItems
+  );
+}
+
+/**
+ * Remove empty answers from the child items of a qrItem, given the child items of its qItem.
+ */
+function removeEmptyAnswersFromChildItems(
+  qItem: QuestionnaireItem,
+  childQrItems: QuestionnaireResponseItem[]
+): QuestionnaireResponseItem[] {
   const childQItems = qItem.item ?? [];
-  const childQrItems = qrItem?.item ?? [];
   const updatedChildQrItems: QuestionnaireResponseItem[] = [];
-  if (childQItems.length > 0) {
-    const indexMap = mapQItemsIndex(qItem);
-    const qrItemsByIndex = getQrItemsIndex(childQItems, childQrItems, indexMap);
+  if (childQItems.length === 0 || childQrItems.length === 0) {
+    return updatedChildQrItems;
+  }
 
-    // Iterate child items
-    for (const [index, childQItem] of childQItems.entries()) {
-      const childQRItemOrItems = qrItemsByIndex[index];
+  const indexMap = mapQItemsIndex(qItem);
+  const qrItemsByIndex = getQrItemsIndex(childQItems, childQrItems, indexMap);
 
-      const updatedChildQRItemOrItems = removeEmptyAnswersFromItemRecursive(
-        childQItem,
-        childQRItemOrItems ?? null
-      );
+  // Iterate child items
+  for (const [index, childQItem] of childQItems.entries()) {
+    const childQRItemOrItems = qrItemsByIndex[index];
 
-      if (Array.isArray(updatedChildQRItemOrItems)) {
-        if (updatedChildQRItemOrItems.length > 0) {
-          updatedChildQrItems.push(...updatedChildQRItemOrItems);
-        }
-        continue;
+    const updatedChildQRItemOrItems = removeEmptyAnswersFromItemRecursive(
+      childQItem,
+      childQRItemOrItems ?? null
+    );
+
+    if (Array.isArray(updatedChildQRItemOrItems)) {
+      if (updatedChildQRItemOrItems.length > 0) {
+        updatedChildQrItems.push(...updatedChildQRItemOrItems);
       }
+      continue;
+    }
 
-      if (updatedChildQRItemOrItems) {
-        updatedChildQrItems.push(updatedChildQRItemOrItems);
-      }
+    if (updatedChildQRItemOrItems) {
+      updatedChildQrItems.push(updatedChildQRItemOrItems);
     }
   }
 
-  // Construct updated qrItem
-  return removeEmptyAnswersFromItem(qItem, qrItem, updatedChildQrItems);
+  return updatedChildQrItems;
+}
+
+/**
+ * Remove empty answers from the child items nested within an answer.
+ * The item property is removed from the answer if no child items remain.
+ */
+function removeEmptyAnswersFromAnswerChildItems(
+  qItem: QuestionnaireItem,
+  answer: QuestionnaireResponseItemAnswer
+): QuestionnaireResponseItemAnswer {
+  if (!answer.item) {
+    return answer;
+  }
+
+  const { item, ...answerWithoutItem } = answer;
+  const updatedChildQrItems = removeEmptyAnswersFromChildItems(qItem, item);
+
+  return updatedChildQrItems.length > 0
+    ? { ...answerWithoutItem, item: updatedChildQrItems }
+    : answerWithoutItem;
 }
 
 function removeEmptyAnswersFromRepeatGroup(
@@ -143,8 +185,20 @@ function removeEmptyAnswersFromItem(
   };
 }
 
+/**
+ * An answer is empty if it has no value[x] or an empty valueString.
+ * Child items nested within an answer do not make it non-empty: an answer must have a value.
+ */
 function isEmptyAnswer(answer: QuestionnaireResponseItemAnswer): boolean {
-  return answer?.valueString === '' || answer?.item?.length === 0;
+  if (!answer) {
+    return true;
+  }
+
+  if (answer.valueString === '') {
+    return true;
+  }
+
+  return !Object.keys(answer).some((key) => key.startsWith('value'));
 }
 
 /**
