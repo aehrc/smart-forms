@@ -43,7 +43,7 @@ If `true`, hides navigation buttons for tabs.
 
 ### enableWhenAsReadOnly?
 
-> `optional` **enableWhenAsReadOnly**: `boolean` \| `Set`\<`"string"` \| `"boolean"` \| `"group"` \| `"display"` \| `"question"` \| `"decimal"` \| `"integer"` \| `"date"` \| `"dateTime"` \| `"time"` \| `"text"` \| `"url"` \| `"choice"` \| `"open-choice"` \| `"attachment"` \| `"reference"` \| `"quantity"`\>
+> `optional` **enableWhenAsReadOnly**: `boolean` \| `Set`\<`"string"` \| `"boolean"` \| `"display"` \| `"group"` \| `"question"` \| `"decimal"` \| `"integer"` \| `"date"` \| `"dateTime"` \| `"time"` \| `"text"` \| `"url"` \| `"choice"` \| `"open-choice"` \| `"attachment"` \| `"reference"` \| `"quantity"`\>
 
 Determines whether fields hidden by `enableWhen` logic should still be shown as read-only.
   - Can be `true` (all fields affected) or a `Set<QuestionnaireItem['type']>` to specify types.
@@ -113,12 +113,34 @@ Controls responsive layout settings for item labels and fields.
 
 ***
 
+### locale?
+
+> `optional` **locale**: `string`
+
+BCP-47 locale tag (e.g. `'de-CH'`). Drives date formatting and calendar
+  localisation only — it does **not** select renderer strings. Use `rendererStrings` to translate
+  the renderer's own UI text. This does not translate `Questionnaire`-sourced text such as `item.text`.
+  - Default: `undefined` (`DD/MM/YYYY` dates)
+
+***
+
 ### readOnlyVisualStyle?
 
 > `optional` **readOnlyVisualStyle**: `"disabled"` \| `"readonly"`
 
 If `true`, item.readOnly will result in form fields having MUI disabled property and styles (recommended from usability perspective). If `false`, item.readOnly will result in form fields having HTML readonly property (less stable, but recommended from accessibility perspective).
   - Default: `true`
+
+***
+
+### rendererStrings?
+
+> `optional` **rendererStrings**: `Partial`\<[`RendererStrings`](RendererStrings.md)\>
+
+Consumer-supplied translations/overrides for the renderer's own UI text
+  (such as the boolean Yes/No labels), merged on top of the English defaults. Supply as many or as
+  few strings as you need; anything omitted stays English.
+  - Default: `undefined` (English)
 
 ***
 

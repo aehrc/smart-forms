@@ -12,6 +12,34 @@ This is the React version of the store which can be used as React hooks in React
 
 > **use**: `object`
 
+#### use.fetchTerminologyCallback()
+
+> **fetchTerminologyCallback**: () => [`FetchTerminologyCallback`](../interfaces/FetchTerminologyCallback.md) \| `null`
+
+##### Returns
+
+[`FetchTerminologyCallback`](../interfaces/FetchTerminologyCallback.md) \| `null`
+
+#### use.requestTimeoutMs()
+
+> **requestTimeoutMs**: () => `number`
+
+##### Returns
+
+`number`
+
+#### use.resetRequestOptions()
+
+> **resetRequestOptions**: () => () => `void`
+
+##### Returns
+
+> (): `void`
+
+###### Returns
+
+`void`
+
 #### use.resetUrl()
 
 > **resetUrl**: () => () => `void`
@@ -19,6 +47,24 @@ This is the React version of the store which can be used as React hooks in React
 ##### Returns
 
 > (): `void`
+
+###### Returns
+
+`void`
+
+#### use.setRequestOptions()
+
+> **setRequestOptions**: () => (`options`) => `void`
+
+##### Returns
+
+> (`options`): `void`
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `options` | [`TerminologyRequestOptions`](../interfaces/TerminologyRequestOptions.md) |
 
 ###### Returns
 
