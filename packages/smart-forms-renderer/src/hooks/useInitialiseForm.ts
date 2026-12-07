@@ -56,6 +56,8 @@ function useInitialiseForm(
   const setEncounter = useSmartConfigStore.use.setEncounter();
 
   useLayoutEffect(() => {
+    let cancelled = false;
+
     setIsBuilding(true);
     if (fhirClient) {
       setIsFhirClientReady(true);
@@ -73,8 +75,14 @@ function useInitialiseForm(
       terminologyServerUrl,
       additionalContext: additionalVariables
     }).then(() => {
-      setIsBuilding(false);
+      if (!cancelled) {
+        setIsBuilding(false);
+      }
     });
+
+    return () => {
+      cancelled = true;
+    };
   }, [
     questionnaire,
     questionnaireResponse,

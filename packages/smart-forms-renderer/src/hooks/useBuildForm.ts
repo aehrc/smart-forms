@@ -51,6 +51,8 @@ function useBuildForm(params: BuildFormParams) {
   const [isBuilding, setIsBuilding] = useState(true);
 
   useLayoutEffect(() => {
+    let cancelled = false;
+
     buildForm({
       questionnaire,
       questionnaireResponse,
@@ -62,12 +64,20 @@ function useBuildForm(params: BuildFormParams) {
       sdcUiOverrideComponents
     })
       .then(() => {
-        setIsBuilding(false);
+        if (!cancelled) {
+          setIsBuilding(false);
+        }
       })
       .catch((e) => {
-        setIsBuilding(false);
+        if (!cancelled) {
+          setIsBuilding(false);
+        }
         console.error('buildForm(): Failed to build form', e);
       });
+
+    return () => {
+      cancelled = true;
+    };
   }, [
     questionnaire,
     questionnaireResponse,

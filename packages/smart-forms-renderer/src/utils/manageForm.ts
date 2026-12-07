@@ -81,6 +81,9 @@ export interface BuildFormParams {
   sdcUiOverrideComponents?: Record<string, ComponentType<SdcUiOverrideComponentProps>>;
 }
 
+// Aborted when a newer buildForm() call starts, so that only the most recent call writes to the stores
+let latestBuildController: AbortController | null = null;
+
 /**
  * Build the form with an initial Questionnaire and an optional filled QuestionnaireResponse.
  * If a QuestionnaireResponse is not provided, an empty QuestionnaireResponse is set as the initial QuestionnaireResponse.
@@ -92,6 +95,9 @@ export interface BuildFormParams {
  * - Adjusting renderer styling and behaviour via `rendererConfigStore`
  * - Overriding QuestionnaireItem rendering via `qItemOverrideComponents`
  * - Overriding SDC UI controls via `sdcUiOverrideComponents`
+ *
+ * The most recent call wins. If `buildForm()` is called again before an earlier call finishes,
+ * the earlier call stops writing to the stores and resolves without building its form.
  *
  * @param params - {@link BuildFormParams} containing the configuration for building the form
  *
@@ -108,6 +114,11 @@ export async function buildForm(params: BuildFormParams): Promise<void> {
     qItemOverrideComponents,
     sdcUiOverrideComponents
   } = params;
+
+  latestBuildController?.abort();
+  const buildController = new AbortController();
+  latestBuildController = buildController;
+  const signal = buildController.signal;
 
   // Destroy previous questionnaire and questionnaireResponse state before building a new one
   if (rendererConfigOptions) {
@@ -132,8 +143,12 @@ export async function buildForm(params: BuildFormParams): Promise<void> {
       terminologyServerUrl,
       readOnly,
       qItemOverrideComponents,
-      sdcUiOverrideComponents
+      sdcUiOverrideComponents,
+      signal
     );
+  if (signal.aborted) {
+    return;
+  }
 
   // Initialise an empty questionnaireResponse from a given questionnaire
   // Optionally takes in an existing questionnaireResponse to be initialised
@@ -146,7 +161,12 @@ export async function buildForm(params: BuildFormParams): Promise<void> {
   questionnaireResponseStore.getState().buildSourceResponse(initialisedQuestionnaireResponse);
 
   // Process expressions asynchronously
-  await questionnaireStore.getState().updateExpressions(initialisedQuestionnaireResponse, true);
+  await questionnaireStore
+    .getState()
+    .updateExpressions(initialisedQuestionnaireResponse, true, signal);
+  if (signal.aborted) {
+    return;
+  }
 
   // Reset tabs and pages to the first tab/page if needed
   // If anyone requests for an option to preserve navigation state in the future, we can add a parameter for it

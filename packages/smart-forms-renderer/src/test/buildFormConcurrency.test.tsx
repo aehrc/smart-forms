@@ -1,0 +1,157 @@
+/*
+ * Copyright 2025 Commonwealth Scientific and Industrial Research
+ * Organisation (CSIRO) ABN 41 687 119 230.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import type { Questionnaire, QuestionnaireResponse, ValueSet } from 'fhir/r4';
+import { questionnaireResponseStore, questionnaireStore, terminologyServerStore } from '../stores';
+import { buildForm, destroyForm } from '../utils/manageForm';
+import useBuildForm from '../hooks/useBuildForm';
+import useInitialiseForm from '../hooks/useInitialiseForm';
+
+// Regression tests for https://github.com/aehrc/smart-forms/issues/2260:
+// the most recent buildForm() call wins, even when an earlier call finishes after it.
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+function choiceQuestionnaire(id: string, valueSetUrl: string): Questionnaire {
+  return {
+    resourceType: 'Questionnaire',
+    id,
+    status: 'draft',
+    item: [{ linkId: 'c', text: 'C', type: 'choice', answerValueSet: valueSetUrl }]
+  };
+}
+
+const expansion: ValueSet = {
+  resourceType: 'ValueSet',
+  status: 'active',
+  expansion: {
+    timestamp: '2026-01-01',
+    contains: [{ system: 'urn:t', code: 'a', display: 'A' }]
+  }
+};
+
+const staleQ = choiceQuestionnaire('stale-q', 'https://example.test/vs-stale');
+const freshQ: Questionnaire = {
+  resourceType: 'Questionnaire',
+  id: 'fresh-q',
+  status: 'draft',
+  item: [{ linkId: 'f', text: 'F', type: 'string' }]
+};
+
+function response(id: string): QuestionnaireResponse {
+  return { resourceType: 'QuestionnaireResponse', id, status: 'in-progress' };
+}
+
+// Holds every $expand request whose query contains a key until the test releases it
+let gates: Record<string, ReturnType<typeof deferred<ValueSet>>>;
+let requestedKeys: string[];
+
+beforeEach(() => {
+  gates = { 'vs-stale': deferred<ValueSet>(), 'vs-fresh': deferred<ValueSet>() };
+  requestedKeys = [];
+  terminologyServerStore.getState().setRequestOptions({
+    requestTimeoutMs: 30000,
+    fetchTerminologyCallback: (query: string) => {
+      const key = Object.keys(gates).find((k) => query.includes(k));
+      if (!key) {
+        return Promise.resolve(expansion);
+      }
+      requestedKeys.push(key);
+      return gates[key].promise;
+    }
+  });
+});
+
+afterEach(() => {
+  Object.values(gates).forEach((gate) => gate.resolve(expansion));
+  terminologyServerStore.getState().resetRequestOptions();
+  destroyForm();
+});
+
+async function flush() {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 50));
+  });
+}
+
+describe('buildForm called again before an earlier call finishes', () => {
+  test('the stores keep the later form when the earlier build resolves last', async () => {
+    const stalePromise = buildForm({
+      questionnaire: staleQ,
+      questionnaireResponse: response('stale-qr')
+    });
+    await waitFor(() => expect(requestedKeys).toContain('vs-stale'));
+
+    await buildForm({ questionnaire: freshQ, questionnaireResponse: response('fresh-qr') });
+    expect(questionnaireStore.getState().sourceQuestionnaire.id).toBe('fresh-q');
+    expect(questionnaireResponseStore.getState().sourceResponse.id).toBe('fresh-qr');
+
+    gates['vs-stale'].resolve(expansion);
+    await stalePromise;
+    await flush();
+
+    expect(questionnaireStore.getState().sourceQuestionnaire.id).toBe('fresh-q');
+    expect(questionnaireStore.getState().itemMap).not.toHaveProperty('c');
+    expect(questionnaireResponseStore.getState().sourceResponse.id).toBe('fresh-qr');
+    expect(questionnaireResponseStore.getState().updatableResponse.id).toBe('fresh-qr');
+  });
+
+  test('a superseded call resolves without an error', async () => {
+    const stalePromise = buildForm({ questionnaire: staleQ });
+    await waitFor(() => expect(requestedKeys).toContain('vs-stale'));
+    const freshPromise = buildForm({ questionnaire: freshQ });
+
+    gates['vs-stale'].resolve(expansion);
+
+    await expect(stalePromise).resolves.toBeUndefined();
+    await expect(freshPromise).resolves.toBeUndefined();
+  });
+});
+
+describe.each([
+  ['useBuildForm', (questionnaire: Questionnaire) => useBuildForm({ questionnaire }) as boolean],
+  ['useInitialiseForm', (questionnaire: Questionnaire) => useInitialiseForm(questionnaire)]
+])('%s rerendered with a new questionnaire while the first build is waiting', (_, useHook) => {
+  test('isBuilding is not cleared by the superseded build, and the new form is built', async () => {
+    const freshChoiceQ = choiceQuestionnaire('fresh-q', 'https://example.test/vs-fresh');
+
+    const { result, rerender } = renderHook(({ questionnaire }) => useHook(questionnaire), {
+      initialProps: { questionnaire: staleQ }
+    });
+    await waitFor(() => expect(requestedKeys).toContain('vs-stale'));
+
+    rerender({ questionnaire: freshChoiceQ });
+    await waitFor(() => expect(requestedKeys).toContain('vs-fresh'));
+
+    // The superseded build finishes first: the form is still building
+    gates['vs-stale'].resolve(expansion);
+    await flush();
+    expect(result.current).toBe(true);
+
+    gates['vs-fresh'].resolve(expansion);
+    await waitFor(() => expect(result.current).toBe(false));
+    expect(questionnaireStore.getState().sourceQuestionnaire.id).toBe('fresh-q');
+  });
+});
