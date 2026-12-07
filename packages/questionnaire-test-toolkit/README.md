@@ -40,6 +40,21 @@ never gets a second copy of React or of renderer state. `@types/fhir` is a depen
 `@types/react` a peer because both appear in the emitted declarations (`fhir/r4` for `Patient` and
 `Questionnaire`, `react/jsx-runtime` for the wrapper's return type).
 
+## Using the toolkit outside this repository
+
+A project that installs the toolkit from npm needs these three settings (`consumer-test/` uses all
+of them):
+
+- **Vitest must inline the `@aehrc` packages:** `test.server.deps.inline: [/@aehrc\//]`. Otherwise
+  Node loads the renderer itself and fails on its `@fontsource/inter` CSS import
+  (`Unknown file extension ".css"`).
+- **With `skipLibCheck: false`, add `@types/deep-diff`** (or a `declare module 'deep-diff'` shim).
+  The renderer's declarations import `deep-diff`, which ships no types.
+- **Use `"moduleResolution": "bundler"`.** Under `NodeNext`, ES modules cannot resolve `fhir/r4`
+  from `@types/fhir`, which the toolkit's declarations import.
+
+`consumer-test/` is a working example of such a project.
+
 ## Wrapper props and population
 
 `BehavioralTestWrapper` populates the questionnaire before mounting it. `patient` is required for
@@ -127,6 +142,18 @@ appears in multiple outer instances, pass the relevant outer instance as the sco
 collection match is rejected before clicking.
 
 ## Notes for maintainers
+
+**Consumer install test.** No test inside the workspace proves the published package works, since
+the toolkit and its `@aehrc` dependencies resolve through workspace links. `consumer-test/run.mjs`
+copies `consumer-test/` to a temporary directory, installs the toolkit there, then runs `tsc` and
+three Vitest tests. `--toolkit` is `workspace` (pack this package) or an exact npm version. `--deps`
+is `workspace` (pack the renderer, sdc-populate and sdc-template-extract) or `registry`. Build the
+packages you pack first, then run e.g.
+`node packages/questionnaire-test-toolkit/consumer-test/run.mjs --toolkit workspace --deps registry`.
+In `registry` mode every `@aehrc` package must resolve from `https://registry.npmjs.org/`. The
+temporary project is deleted after a successful run and kept when a step fails. CI runs
+`workspace`/`workspace` on every push. The publish workflow runs `workspace`/`registry` before
+publishing, and the published version with `registry` after it.
 
 **Seven helpers are not exercised by any suite in this repository.** `inputFile`, `inputTime`,
 `inputReference`, `inputUrl`, `chooseQuantityOption`, `inputOpenChoiceOtherText` and
