@@ -581,3 +581,134 @@ describe('populate - answerOption.initialSelected', () => {
     expect(response.item?.find((i) => i.linkId === 'no-default')).toBeUndefined();
   });
 });
+
+describe('populate - child items of a question nest within each answer', () => {
+  const initialExpression = (expression: string) => ({
+    url: SDC_INITIAL_EXPR,
+    valueExpression: { language: 'text/fhirpath', expression }
+  });
+
+  const childItem = (linkId: string) => ({
+    linkId,
+    text: 'Child question',
+    type: 'string',
+    extension: [initialExpression("'child value'")]
+  });
+
+  const qQuestionWithChildItems = {
+    resourceType: 'Questionnaire',
+    status: 'draft',
+    item: [
+      {
+        linkId: 'parent',
+        text: 'Parent question',
+        type: 'string',
+        extension: [initialExpression("'parent value'")],
+        item: [childItem('child')]
+      },
+      {
+        linkId: 'parent-repeat',
+        text: 'Repeating parent question',
+        type: 'string',
+        repeats: true,
+        extension: [initialExpression("'first' | 'second'")],
+        item: [childItem('child-repeat')]
+      },
+      {
+        linkId: 'parent-choice',
+        text: 'Choice parent question',
+        type: 'choice',
+        answerOption: [{ valueCoding: { system: 'sys', code: 'a', display: 'A' } }],
+        extension: [initialExpression("'a'")],
+        item: [childItem('child-choice')]
+      },
+      {
+        linkId: 'parent-unanswered',
+        text: 'Unanswered parent question',
+        type: 'string',
+        item: [childItem('child-unanswered')]
+      },
+      {
+        linkId: 'group',
+        text: 'Group',
+        type: 'group',
+        item: [childItem('child-group')]
+      }
+    ]
+  };
+
+  it('nests the child items within answer[].item, and keeps group child items in item.item', async () => {
+    const mockContext = {
+      resource: { resourceType: 'QuestionnaireResponse', status: 'in-progress' },
+      rootResource: { resourceType: 'QuestionnaireResponse', status: 'in-progress' },
+      patient: { resourceType: 'Patient', id: 'test-patient', active: true }
+    };
+
+    (createFhirPathContext as jest.Mock).mockImplementation(async () => mockContext);
+    (resolveLookupPromises as jest.Mock).mockImplementation(async () => ({}));
+
+    const inputParameters: InputParameters = {
+      resourceType: 'Parameters',
+      parameter: [
+        { name: 'questionnaire', resource: qQuestionWithChildItems as any },
+        { name: 'subject', valueReference: { type: 'Patient', reference: 'Patient/test-patient' } }
+      ]
+    };
+
+    const result = await populate(
+      inputParameters,
+      mockFetchResourceCallback,
+      mockFetchResourceCallbackConfig,
+      mockTerminologyCallback,
+      mockTerminologyCallbackConfig
+    );
+
+    const response = (result as OutputParameters).parameter.find((p) => p.name === 'response')
+      ?.resource as QuestionnaireResponse;
+
+    const childAnswer = (linkId: string) => [
+      { linkId, text: 'Child question', answer: [{ valueString: 'child value' }] }
+    ];
+
+    expect(response.item).toEqual([
+      {
+        linkId: 'parent',
+        text: 'Parent question',
+        answer: [{ valueString: 'parent value', item: childAnswer('child') }]
+      },
+      {
+        linkId: 'parent-repeat',
+        text: 'Repeating parent question',
+        answer: [
+          { valueString: 'first', item: childAnswer('child-repeat') },
+          { valueString: 'second', item: childAnswer('child-repeat') }
+        ]
+      },
+      {
+        linkId: 'parent-choice',
+        text: 'Choice parent question',
+        answer: [
+          {
+            valueCoding: { system: 'sys', code: 'a', display: 'A' },
+            item: childAnswer('child-choice')
+          }
+        ]
+      },
+      // parent-unanswered has no answer to nest its child items within, so it is left out
+      {
+        linkId: 'group',
+        text: 'Group',
+        item: childAnswer('child-group')
+      }
+    ]);
+
+    // qrs-1: an item cannot have both answer and item
+    for (const qrItem of response.item ?? []) {
+      expect(qrItem.answer && qrItem.item).toBeFalsy();
+    }
+
+    // Each answer has its own copy of the child items
+    const repeatAnswers = response.item?.[1]?.answer ?? [];
+    expect(repeatAnswers[0]?.item).not.toBe(repeatAnswers[1]?.item);
+  });
+});
