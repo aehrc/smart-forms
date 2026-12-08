@@ -3,6 +3,17 @@
 This log documents changes for
 [@aehrc/questionnaire-test-toolkit](https://www.npmjs.com/package/@aehrc/questionnaire-test-toolkit).
 
+## Unreleased
+
+### Added
+
+- Added `createStrictRequests` and `requestKey`: a `fetchResourceCallback` that answers only
+  listed queries, rejects any other request and records every request it receives. See
+  [strict population fixtures](./README.md#strict-population-fixtures-and-request-spies).
+- Added `installClock`, `assertTimeZone` and `installViewport` to fix the date, check the
+  timezone and set the screen size, so date- and screen-dependent tests are repeatable. See
+  [dates, timezone and screen size](./README.md#dates-timezone-and-screen-size).
+
 ## 0.2.0 - 2026-12-03
 
 ### Changed
