@@ -33,6 +33,16 @@ export type {
   RequestDefinition
 } from './behavioralTestTypes';
 
+// -- Population requests --------------------------------------------------------------------
+
+export { createStrictRequests, requestKey } from './strictRequests';
+export type { RecordedRequest } from './strictRequests';
+
+// -- Clock, timezone and screen size --------------------------------------------------------
+
+export { assertTimeZone, installClock, installViewport } from './testEnvironment';
+export type { Viewport } from './testEnvironment';
+
 // -- Entering answers -----------------------------------------------------------------------
 
 export {

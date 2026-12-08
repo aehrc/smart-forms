@@ -90,15 +90,42 @@ A failed initialisation renders a visible error (a `[data-testid="toolkit-init-e
 with the failure reason) and no Save button. This includes a failed population step, even when a
 saved response was supplied. Rejected population callbacks fail even if their error message is empty.
 
-## Dates and clocks
+## Dates, timezone and screen size
+
+Parts of a form can depend on today's date, the timezone and the screen width. Fix all three so
+a test gives the same result whenever and wherever it runs. The helpers patch globals directly,
+so they work with any test runner: install them in a `beforeEach` and restore them in the
+matching `afterEach`.
+
+```ts
+let clock: { restore: () => void };
+let screen: { set: (viewport: Viewport) => void; restore: () => void };
+beforeEach(() => {
+  assertTimeZone('Australia/Sydney');
+  clock = installClock('2026-08-17T12:00:00+10:00');
+  screen = installViewport({ width: 1280, height: 900 });
+});
+afterEach(() => {
+  screen.restore();
+  clock.restore();
+});
+```
+
+- `assertTimeZone(timeZone)` throws unless the process runs in that timezone. Set it with `TZ`
+  when starting the runner (e.g. `TZ=Australia/Sydney vitest run`); the helper only checks it.
+- `installClock(now)` starts `Date` at `now` and lets it run forward with real time. Only `Date`
+  changes, so the renderer's debounced store updates and Testing Library waits keep working.
+  FHIRPath `today()` and `now()` read the shifted clock. Don't combine it with a test runner's
+  fake `Date`.
+- `installViewport({ width, height })` sets `innerWidth`, `innerHeight` and `matchMedia`, which
+  decide whether the renderer shows tabs or accordions (`showTabbedFormAt`). `set` changes the
+  size and notifies media query listeners. A media query it can't answer throws, and it does not
+  lay out the page.
 
 `getBirthDateForAge(ageInYears)` returns the intended local calendar date for the process
-timezone. Suites should run with a fixed `TZ` (e.g. `TZ=Australia/Sydney`) and, for
-date-sensitive assertions, control the clock. Use Date-only clock control so the renderer's
-debounced store updates and Testing Library timers continue to run. Clinical age policies
-(especially leap-day handling) should use explicit DOB fixtures rather than
-`getBirthDateForAge`. Invalid target dates, such as 29 February in a non-leap year,
-roll over according to the JavaScript `Date` constructor.
+timezone and the current clock. Clinical age policies (especially leap-day handling) should use
+explicit DOB fixtures rather than `getBirthDateForAge`. Invalid target dates, such as 29 February
+in a non-leap year, roll over according to the JavaScript `Date` constructor.
 
 ## Strict population fixtures and request spies
 
@@ -110,6 +137,23 @@ or `Observation?code=8867-4&...`). Serve known queries with server-shaped search
 wrapper turns a rejected request into a visible initialisation failure even when the population
 module only warns. `requestDefinitions` remains the default adapter and the two are mutually
 exclusive; a patient is required for either.
+
+`createStrictRequests(responses)` builds such a callback from `[query, response]` pairs and
+records every request it receives:
+
+```ts
+const { fetchResourceCallback, requests } = createStrictRequests([
+  ['PractitionerRole/role-1', role],
+  ['Observation?code=8867-4&patient=patient-1', emptySearchset]
+]);
+// render <BehavioralTestWrapper ... fetchResourceCallback={fetchResourceCallback} />
+expect(requests.map((request) => request.query)).toEqual([...]);
+```
+
+A request must match a listed query exactly, apart from parameter order (`requestKey` gives the
+normalised form). Anything else, including a listed query with an extra parameter, is recorded
+with `matched: false` and rejected, so the form fails to initialise. Listing the same query twice
+throws. Responses are cloned, so population cannot change the fixtures.
 
 ## Repeat helpers
 
