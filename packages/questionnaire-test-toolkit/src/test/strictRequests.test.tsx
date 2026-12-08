@@ -34,6 +34,18 @@ describe('requestKey', () => {
     expect(requestKey('Observation?code=a')).not.toBe(requestKey('Observation?code=a&code=b'));
     expect(requestKey('Patient/1')).toBe('Patient/1');
   });
+
+  test('treats a percent-encoded query the same as the raw one', () => {
+    expect(
+      requestKey(
+        'Condition?category=http%3A%2F%2Fterminology.hl7.org%2FCodeSystem%2Fcondition-category%7Cproblem-list-item&patient=1'
+      )
+    ).toBe(
+      requestKey(
+        'Condition?patient=1&category=http://terminology.hl7.org/CodeSystem/condition-category|problem-list-item'
+      )
+    );
+  });
 });
 
 describe('createStrictRequests', () => {
@@ -64,6 +76,14 @@ describe('createStrictRequests', () => {
     expect(requests).toEqual([
       { query: 'Patient/1?_elements=id', sourceServerUrl: 'http://mock.example', matched: false }
     ]);
+  });
+
+  test('rejects the same parameters on a different resource type', async () => {
+    const { fetchResourceCallback } = createStrictRequests([['Condition?patient=1', {}]]);
+
+    await expect(fetchResourceCallback('ConditionHistory?patient=1', config)).rejects.toThrow(
+      'Unexpected request (http://mock.example): ConditionHistory?patient=1'
+    );
   });
 
   test('throws when the same query is listed twice', () => {

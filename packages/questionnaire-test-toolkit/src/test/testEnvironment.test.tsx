@@ -155,6 +155,34 @@ describe('installViewport', () => {
     expect(window.innerWidth).toBe(600);
   });
 
+  test('min- and max- limits include the boundary width', () => {
+    const installed = viewport(900);
+    const wide = window.matchMedia('(min-width:900px)');
+    const listener = vi.fn();
+    wide.addEventListener('change', listener);
+
+    expect(wide.matches).toBe(true);
+    installed.set({ width: 899, height: 900 });
+    expect(wide.matches).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    installed.set({ width: 600, height: 900 });
+    expect(window.matchMedia('(min-width:600px) and (max-width:899.95px)').matches).toBe(true);
+    installed.set({ width: 599, height: 900 });
+    expect(window.matchMedia('(min-width:600px) and (max-width:899.95px)').matches).toBe(false);
+  });
+
+  test('restoring a nested viewport brings back the outer one', () => {
+    viewport(1280);
+    const inner = installViewport({ width: 600, height: 900 });
+    expect(window.innerWidth).toBe(600);
+
+    inner.restore();
+
+    expect(window.innerWidth).toBe(1280);
+    expect(window.matchMedia('(min-width:900px)').matches).toBe(true);
+  });
+
   test('throws for a media query it cannot answer, even after a part that does not match', () => {
     viewport(1280);
 
