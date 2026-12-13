@@ -123,12 +123,8 @@ export async function extractAndEvaluateFhirPathVariables(
   fetchTerminologyRequestConfig?: FetchTerminologyRequestConfig,
   fetchResourceRequestConfig?: FetchResourceRequestConfig
 ) {
-  if (!questionnaire.extension || questionnaire.extension.length === 0) {
-    return;
-  }
-
   // Extract and evaluate FHIRPath variables from questionnaire-level
-  const questionnaireLevelVariables = getFhirPathVariables(questionnaire.extension);
+  const questionnaireLevelVariables = getFhirPathVariables(questionnaire.extension ?? []);
   await evaluateFhirPathVariables(
     questionnaireLevelVariables,
     fhirPathContext,
