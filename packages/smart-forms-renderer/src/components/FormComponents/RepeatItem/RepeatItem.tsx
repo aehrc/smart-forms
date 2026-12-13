@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import React, { useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import type {
   PropsWithParentIsReadOnlyAttribute,
   PropsWithQrItemChangeHandler
@@ -35,12 +35,8 @@ import ItemFieldGrid from '../ItemParts/ItemFieldGrid';
 import useReadOnly from '../../../hooks/useReadOnly';
 import { useQuestionnaireStore } from '../../../stores';
 import { generateNewRepeatId } from '../../../utils/repeatId';
-import type { RepeatAnswerRowsState } from '../../../utils/repeatAnswerRows';
-import {
-  emptyRepeatAnswerRowsState,
-  getRepeatAnswerRows,
-  getRepeatAnswerRowsState
-} from '../../../utils/repeatAnswerRows';
+import type { RepeatRowsState } from '../../../utils/repeatRows';
+import { emptyRepeatRowsState, getRepeatRows, getRepeatRowsState } from '../../../utils/repeatRows';
 import ItemLabel from '../ItemParts/ItemLabel';
 import Box from '@mui/material/Box';
 import SingleItem from '../SingleItem/SingleItem';
@@ -50,6 +46,11 @@ interface RepeatItemProps extends PropsWithQrItemChangeHandler, PropsWithParentI
   qItem: QuestionnaireItem;
   qrItem: QuestionnaireResponseItem | null;
   groupCardElevation: number;
+}
+
+// A blank row has an id but no value
+function createPlaceholderAnswer(id: string): QuestionnaireResponseItemAnswer {
+  return { id };
 }
 
 /**
@@ -67,25 +68,32 @@ function RepeatItem(props: RepeatItemProps) {
 
   const readOnly = useReadOnly(qItem, parentIsReadOnly);
 
-  const [rowsState, setRowsState] = useState<RepeatAnswerRowsState>(emptyRepeatAnswerRowsState);
+  const [rowsState, setRowsState] = useState<RepeatRowsState>(emptyRepeatRowsState);
   const [emptyRowId] = useState(() => generateNewRepeatId(qItem.linkId));
 
   const answers = qrItem?.answer ?? [];
-  const repeatAnswers = getRepeatAnswerRows(rowsState, answers, emptyRowId);
+  const repeatAnswers = getRepeatRows(rowsState, answers, emptyRowId, createPlaceholderAnswer);
 
   // The latest rows, for the event handlers. A field sends its change after a debounce, using the
   // handler from the render it was created in - two changes close together (e.g. clearing two rows
   // quickly) would otherwise each start from rows that are missing the other's change.
+  // Set in a layout effect rather than during render, so a render React discards (e.g. in a
+  // transition) can't leave them pointing at rows that were never shown. Handlers can't run between
+  // the render and the layout effect.
   const latestRowsRef = useRef(repeatAnswers);
-  latestRowsRef.current = repeatAnswers;
   const latestAnswersRef = useRef(answers);
-  latestAnswersRef.current = answers;
+  useLayoutEffect(() => {
+    latestRowsRef.current = repeatAnswers;
+    latestAnswersRef.current = answers;
+  });
 
   // Keep the rows locally and emit only answers with values - blank rows stay in local state so the
   // QuestionnaireResponse is not polluted with value-less stub answers e.g. { id: answerKey }
   function updateRows(updatedRepeatAnswers: QuestionnaireResponseItemAnswer[]) {
     latestRowsRef.current = updatedRepeatAnswers;
-    setRowsState(getRepeatAnswerRowsState(updatedRepeatAnswers, latestAnswersRef.current));
+    setRowsState(
+      getRepeatRowsState(updatedRepeatAnswers, latestAnswersRef.current, answerHasValue)
+    );
     onQrItemChange({
       ...createEmptyQrItem(qItem, undefined),
       answer: updatedRepeatAnswers.filter((repeatAnswer) => answerHasValue(repeatAnswer))
@@ -127,7 +135,9 @@ function RepeatItem(props: RepeatItemProps) {
       { id: generateNewRepeatId(qItem.linkId) }
     ];
     latestRowsRef.current = updatedRepeatAnswers;
-    setRowsState(getRepeatAnswerRowsState(updatedRepeatAnswers, latestAnswersRef.current));
+    setRowsState(
+      getRepeatRowsState(updatedRepeatAnswers, latestAnswersRef.current, answerHasValue)
+    );
   }
 
   return (

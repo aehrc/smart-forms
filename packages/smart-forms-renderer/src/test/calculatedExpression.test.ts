@@ -1484,16 +1484,12 @@ describe('calculated expressions in repeating groups (#2218)', () => {
     ).toEqual(['instance-1', 'instance-2']);
   });
 
-  it('creates the first instance when the repeat group has no instances', async () => {
-    const result = await apply([source], calc('abc'));
+  it('does not create an instance when the repeat group has no instances', async () => {
+    for (const value of ['abc', null]) {
+      const result = await apply([source], calc(value));
 
-    expect(instancesOf(result.item, 'repeat-group')).toEqual([[['calc', 'abc']]]);
-  });
-
-  it('does not create an instance when the calculated value is empty', async () => {
-    const result = await apply([source], calc(null));
-
-    expect(instancesOf(result.item, 'repeat-group')).toEqual([]);
+      expect(instancesOf(result.item, 'repeat-group')).toEqual([]);
+    }
   });
 
   it('removes the value when it becomes empty, dropping instances left with no answers', async () => {
@@ -1541,11 +1537,10 @@ describe('calculated expressions in repeating groups (#2218)', () => {
     ]);
   });
 
-  it('creates the first instance of a repeat group nested in a group', async () => {
+  it('does not create an instance of a repeat group nested in a group', async () => {
     const result = await apply([source], calc('abc'));
 
-    const outer = result.item?.find((item) => item.linkId === 'outer');
-    expect(instancesOf(outer?.item, 'inner-repeat')).toEqual([[['inner-calc', 'abc']]]);
+    expect(result.item?.find((item) => item.linkId === 'outer')).toBeUndefined();
   });
 
   it('removes every instance of a nested repeat group left with no answers', async () => {

@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
   PropsWithParentIsReadOnlyAttribute,
   PropsWithParentIsRepeatGroupAttribute,
@@ -23,11 +23,13 @@ import type {
   PropsWithQrRepeatGroupChangeHandler
 } from '../../../interfaces/renderProps.interface';
 import type { QuestionnaireItem, QuestionnaireResponseItem } from 'fhir/r4';
-import useInitialiseRepeatGroups from '../../../hooks/useInitialiseRepeatGroups';
+import type { RepeatGroupSingleModel } from '../../../interfaces/repeatGroup.interface';
 import { useQuestionnaireStore } from '../../../stores';
 import RepeatGroupView from './RepeatGroupView';
 import { qrItemHasItemsOrAnswer } from '../../../utils/manageForm';
-import { generateNewRepeatId } from '../../../utils/repeatId';
+import { generateExistingRepeatId, generateNewRepeatId } from '../../../utils/repeatId';
+import type { RepeatRowsState } from '../../../utils/repeatRows';
+import { emptyRepeatRowsState, getRepeatRows, getRepeatRowsState } from '../../../utils/repeatRows';
 
 interface RepeatGroupProps
   extends PropsWithQrRepeatGroupChangeHandler,
@@ -39,9 +41,17 @@ interface RepeatGroupProps
   groupCardElevation: number;
 }
 
+// A blank instance has an id but no items
+function createPlaceholderInstance(id: string, linkId: string): QuestionnaireResponseItem {
+  return { id, linkId };
+}
+
 /**
  * Main component to render a repeating, group Questionnaire item.
- * Store and manages the state of multiple instances of GroupItem in a repeating group.
+ * Each instance shows an instance from the QuestionnaireResponse, matched by instance id, so answers
+ * changed outside the component (e.g. by a calculatedExpression) show up. Local state only keeps the
+ * order of the instances and the blank instances added with "Add Item", which are not in the
+ * QuestionnaireResponse until they are filled in.
  *
  * @author Sean Fong
  */
@@ -58,46 +68,91 @@ function RepeatGroup(props: RepeatGroupProps) {
 
   const mutateRepeatEnableWhenItems = useQuestionnaireStore.use.mutateRepeatEnableWhenItems();
 
-  const initialRepeatGroups = useInitialiseRepeatGroups(qItem.linkId, qrItems);
+  const [rowsState, setRowsState] = useState<RepeatRowsState>(emptyRepeatRowsState);
+  const [emptyRowId] = useState(() => generateNewRepeatId(qItem.linkId));
 
-  const [repeatGroups, setRepeatGroups] = useState(initialRepeatGroups);
+  const repeatGroups: RepeatGroupSingleModel[] = useMemo(
+    () =>
+      getRepeatRows(rowsState, qrItems, emptyRowId, (id) =>
+        createPlaceholderInstance(id, qItem.linkId)
+      ).map((instance, index) => ({
+        // Instances get their id from the store; the index-based id is only a fallback
+        id: instance.id ?? generateExistingRepeatId(qItem.linkId, index),
+        qrItem: qrItemHasItemsOrAnswer(instance) ? instance : null
+      })),
+    [rowsState, qrItems, emptyRowId, qItem.linkId]
+  );
 
-  function handleAnswerChange(newQrItem: QuestionnaireResponseItem, index: number) {
-    // If the change leaves the repeat group instance with no items or answers (e.g. its last
-    // answer was cleared), remove the instance entirely - same as the Remove Item button
-    if (!qrItemHasItemsOrAnswer(newQrItem)) {
-      handleRemoveItem(index);
-      return;
-    }
+  // The latest instances, for the event handlers. A field sends its change after a debounce, using
+  // the handler from the render it was created in - two changes close together would otherwise each
+  // start from instances that are missing the other's change.
+  // Set in a layout effect rather than during render, so a render React discards (e.g. in a
+  // transition) can't leave them pointing at instances that were never shown. Handlers can't run
+  // between the render and the layout effect.
+  const latestRepeatGroupsRef = useRef(repeatGroups);
+  const latestQrItemsRef = useRef(qrItems);
+  useLayoutEffect(() => {
+    latestRepeatGroupsRef.current = repeatGroups;
+    latestQrItemsRef.current = qrItems;
+  }, [repeatGroups, qrItems]);
 
-    const updatedRepeatGroups = [...repeatGroups];
+  function saveRowsState(updatedRepeatGroups: RepeatGroupSingleModel[]) {
+    latestRepeatGroupsRef.current = updatedRepeatGroups;
+    setRowsState(
+      getRepeatRowsState(
+        updatedRepeatGroups.map(
+          ({ id, qrItem }) => qrItem ?? createPlaceholderInstance(id, qItem.linkId)
+        ),
+        latestQrItemsRef.current,
+        qrItemHasItemsOrAnswer
+      )
+    );
+  }
 
-    if (newQrItem.item) {
-      // The instance carries its row's id, so the row and the instance in the response share
-      // one stable id
-      updatedRepeatGroups[index].qrItem = {
-        id: updatedRepeatGroups[index].id,
-        linkId: newQrItem.linkId,
-        text: newQrItem.text,
-        item: newQrItem.item
-      };
-    }
-
-    setRepeatGroups(updatedRepeatGroups);
-
+  // Save the order of the instances and which are blank, and emit only instances with answers -
+  // blank instances are only kept in local state, so the QuestionnaireResponse has no empty instances
+  function updateRepeatGroups(updatedRepeatGroups: RepeatGroupSingleModel[]) {
+    saveRowsState(updatedRepeatGroups);
     onQrRepeatGroupChange({
       linkId: qItem.linkId,
-      qrItems: updatedRepeatGroups.flatMap((singleGroup) =>
-        singleGroup.qrItem ? [structuredClone(singleGroup.qrItem)] : []
+      qrItems: updatedRepeatGroups.flatMap(({ id, qrItem }) =>
+        qrItem ? [structuredClone({ ...qrItem, id })] : []
       )
     });
   }
 
-  function handleRemoveItem(index: number) {
-    const updatedRepeatGroups = [...repeatGroups];
-    updatedRepeatGroups.splice(index, 1);
+  // Event Handlers - instances are found by id, as they may have moved since the handler was created
+  function handleAnswerChange(newQrItem: QuestionnaireResponseItem, id: string) {
+    // If the change leaves the repeat group instance with no items or answers (e.g. its last
+    // answer was cleared), remove the instance entirely - same as the Remove Item button
+    if (!qrItemHasItemsOrAnswer(newQrItem)) {
+      handleRemoveItem(id);
+      return;
+    }
 
-    const newLastItemIndex = repeatGroups.length;
+    const updatedRepeatGroups = [...latestRepeatGroupsRef.current];
+    const index = updatedRepeatGroups.findIndex((repeatGroup) => repeatGroup.id === id);
+    if (index === -1) {
+      // The instance has been removed, e.g. the instances were replaced from outside
+      return;
+    }
+
+    // The instance carries its row's id, so the row and the instance in the response share one
+    // stable id
+    updatedRepeatGroups[index] = {
+      id,
+      qrItem: { id, linkId: newQrItem.linkId, text: newQrItem.text, item: newQrItem.item }
+    };
+
+    updateRepeatGroups(updatedRepeatGroups);
+  }
+
+  function handleRemoveItem(id: string) {
+    const updatedRepeatGroups = latestRepeatGroupsRef.current.filter(
+      (repeatGroup) => repeatGroup.id !== id
+    );
+
+    const newLastItemIndex = latestRepeatGroupsRef.current.length;
     mutateRepeatEnableWhenItems(qItem.linkId, newLastItemIndex, 'remove');
 
     if (updatedRepeatGroups.length === 0) {
@@ -105,25 +160,16 @@ function RepeatGroup(props: RepeatGroupProps) {
       updatedRepeatGroups.push({ id: generateNewRepeatId(qItem.linkId), qrItem: null });
     }
 
-    setRepeatGroups(updatedRepeatGroups);
-
-    onQrRepeatGroupChange({
-      linkId: qItem.linkId,
-      qrItems: updatedRepeatGroups.flatMap((singleGroup) =>
-        singleGroup.qrItem ? [structuredClone(singleGroup.qrItem)] : []
-      )
-    });
+    updateRepeatGroups(updatedRepeatGroups);
   }
 
   function handleAddItem() {
-    const newLastItemIndex = repeatGroups.length;
+    // The new instance has no answers yet, so the QuestionnaireResponse does not change
+    const newLastItemIndex = latestRepeatGroupsRef.current.length;
     mutateRepeatEnableWhenItems(qItem.linkId, newLastItemIndex, 'add');
-    setRepeatGroups([
-      ...repeatGroups,
-      {
-        id: generateNewRepeatId(qItem.linkId),
-        qrItem: null
-      }
+    saveRowsState([
+      ...latestRepeatGroupsRef.current,
+      { id: generateNewRepeatId(qItem.linkId), qrItem: null }
     ]);
   }
 

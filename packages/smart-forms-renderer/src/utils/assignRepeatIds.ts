@@ -32,7 +32,9 @@ import { generateNewRepeatId } from './repeatId';
  * - each answer of a repeating question (rendered as a RepeatItem) gets an `answer.id`
  *
  * Existing ids are kept, so running this again on its own output changes nothing. An id that is
- * already used by an earlier sibling instance or answer is replaced, so ids stay unique.
+ * already used is replaced, so ids stay unique: an instance id must be unique across the whole
+ * response (nested instances under different parents included - `appliedInstanceIds` on calculated
+ * expressions relies on this), and an answer id among the answers of its item.
  *
  * The response is not mutated. Only the objects on the path to an assigned id are copied, and if
  * no id is assigned the same response object is returned.
@@ -49,7 +51,11 @@ export function assignRepeatIds(
     return questionnaireResponse;
   }
 
-  const updatedItems = assignRepeatIdsToItems(questionnaire.item, questionnaireResponse.item);
+  const updatedItems = assignRepeatIdsToItems(
+    questionnaire.item,
+    questionnaireResponse.item,
+    new Set<string>()
+  );
   return updatedItems === questionnaireResponse.item
     ? questionnaireResponse
     : { ...questionnaireResponse, item: updatedItems };
@@ -60,10 +66,10 @@ export function assignRepeatIds(
  */
 function assignRepeatIdsToItems(
   qItems: QuestionnaireItem[],
-  qrItems: QuestionnaireResponseItem[]
+  qrItems: QuestionnaireResponseItem[],
+  usedInstanceIds: Set<string>
 ): QuestionnaireResponseItem[] {
   const qItemsByLinkId = new Map(qItems.map((qItem) => [qItem.linkId, qItem]));
-  const usedInstanceIds = new Set<string>();
 
   let changed = false;
   const updatedQrItems = qrItems.map((qrItem) => {
@@ -102,7 +108,7 @@ function assignRepeatIdsToItem(
 
   // Child items
   if (qItem.item && qrItem.item) {
-    const updatedChildItems = assignRepeatIdsToItems(qItem.item, qrItem.item);
+    const updatedChildItems = assignRepeatIdsToItems(qItem.item, qrItem.item, usedInstanceIds);
     if (updatedChildItems !== qrItem.item) {
       updatedQrItem = { ...updatedQrItem, item: updatedChildItems };
     }
@@ -110,7 +116,7 @@ function assignRepeatIdsToItem(
 
   // Answers - ids for the answers of a repeating question, plus any child items nested in answers
   if (qrItem.answer) {
-    const updatedAnswers = assignRepeatIdsToAnswers(qItem, qrItem.answer);
+    const updatedAnswers = assignRepeatIdsToAnswers(qItem, qrItem.answer, usedInstanceIds);
     if (updatedAnswers !== qrItem.answer) {
       updatedQrItem = { ...updatedQrItem, answer: updatedAnswers };
     }
@@ -124,7 +130,8 @@ function assignRepeatIdsToItem(
  */
 function assignRepeatIdsToAnswers(
   qItem: QuestionnaireItem,
-  answers: QuestionnaireResponseItemAnswer[]
+  answers: QuestionnaireResponseItemAnswer[],
+  usedInstanceIds: Set<string>
 ): QuestionnaireResponseItemAnswer[] {
   const answersNeedIds = qItem.type !== 'group' && isRepeatItemAndNotCheckbox(qItem);
   const usedAnswerIds = new Set<string>();
@@ -141,7 +148,7 @@ function assignRepeatIdsToAnswers(
     }
 
     if (qItem.item && answer.item) {
-      const updatedChildItems = assignRepeatIdsToItems(qItem.item, answer.item);
+      const updatedChildItems = assignRepeatIdsToItems(qItem.item, answer.item, usedInstanceIds);
       if (updatedChildItems !== answer.item) {
         updatedAnswer = { ...updatedAnswer, item: updatedChildItems };
       }

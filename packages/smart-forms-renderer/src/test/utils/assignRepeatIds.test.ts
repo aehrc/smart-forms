@@ -215,6 +215,31 @@ describe('assignRepeatIds', () => {
     expect(repeatQuestion.answer?.[1].id).not.toBe('same-answer-id');
   });
 
+  it('replaces an instance id already used by an instance under a different parent', () => {
+    const result = assignRepeatIds(
+      questionnaire,
+      response([
+        groupInstance(
+          'repeat-group',
+          [groupInstance('inner-repeat-group', [stringItem('inner-note', 'a')], '1')],
+          'outer-a'
+        ),
+        groupInstance(
+          'repeat-group',
+          [groupInstance('inner-repeat-group', [stringItem('inner-note', 'b')], '1')],
+          'outer-b'
+        )
+      ])
+    );
+
+    const [outerA, outerB] = result.item ?? [];
+    expect(outerA.id).toBe('outer-a');
+    expect(outerB.id).toBe('outer-b');
+    expect(outerA.item?.[0].id).toBe('1');
+    expect(outerB.item?.[0].id).not.toBe('1');
+    expect(assignRepeatIds(questionnaire, result)).toBe(result);
+  });
+
   it('returns the same response when every instance already has an id', () => {
     const once = assignRepeatIds(
       questionnaire,
