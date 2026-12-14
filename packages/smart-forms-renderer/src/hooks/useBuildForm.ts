@@ -17,6 +17,7 @@
 
 import { useLayoutEffect, useState } from 'react';
 import { buildForm } from '../utils';
+import { waitForLatestBuild } from '../utils/manageForm';
 import type { BuildFormParams } from '../utils/manageForm';
 
 /**
@@ -63,7 +64,11 @@ function useBuildForm(params: BuildFormParams) {
       qItemOverrideComponents,
       sdcUiOverrideComponents
     })
-      .then(() => {
+      .then(async (isBuilt) => {
+        // Replaced by a newer buildForm() call, possibly made outside this hook: wait for that build
+        if (!isBuilt) {
+          await waitForLatestBuild();
+        }
         if (!cancelled) {
           setIsBuilding(false);
         }

@@ -20,7 +20,7 @@ import { useLayoutEffect, useState } from 'react';
 import { buildForm } from '../utils';
 import type Client from 'fhirclient/lib/Client';
 import { useSmartConfigStore } from '../stores';
-import { initialiseFhirClient } from '../utils/manageForm';
+import { initialiseFhirClient, waitForLatestBuild } from '../utils/manageForm';
 
 /**
  * React hook to initialise a form by:
@@ -75,7 +75,11 @@ function useInitialiseForm(
       terminologyServerUrl,
       additionalContext: additionalVariables
     })
-      .then(() => {
+      .then(async (isBuilt) => {
+        // Replaced by a newer buildForm() call, possibly made outside this hook: wait for that build
+        if (!isBuilt) {
+          await waitForLatestBuild();
+        }
         if (!cancelled) {
           setIsBuilding(false);
         }

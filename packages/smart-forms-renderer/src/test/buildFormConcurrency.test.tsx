@@ -443,4 +443,31 @@ describe('buildForm called while the previous form is still in use or unfinished
           : 'half-built form A';
     expect(['no form A', 'complete form A']).toContain(formState);
   });
+
+  test.each([
+    ['useBuildForm', (questionnaire: Questionnaire) => useBuildForm({ questionnaire }) as boolean],
+    ['useInitialiseForm', (questionnaire: Questionnaire) => useInitialiseForm(questionnaire)]
+  ])(
+    '%s keeps isBuilding true while a buildForm() call made elsewhere is still building',
+    async (_, useHook) => {
+      const { result } = renderHook(() => useHook(staleQ));
+      await waitFor(() => expect(requestedKeys).toContain('vs-stale'));
+
+      // Another caller (for example, prepopulation) builds a form directly
+      const externalPromise = buildForm({
+        questionnaire: choiceQuestionnaire('fresh-q', 'https://example.test/vs-fresh')
+      });
+      await waitFor(() => expect(requestedKeys).toContain('vs-fresh'));
+
+      // The hook's own build is replaced and resolves false; the newer build is still waiting
+      gates['vs-stale'].resolve(expansion);
+      await flush();
+      expect(result.current).toBe(true);
+
+      // Once the newer build finishes, the hook stops reporting a build
+      gates['vs-fresh'].resolve(expansion);
+      await expect(externalPromise).resolves.toBe(true);
+      await waitFor(() => expect(result.current).toBe(false));
+    }
+  );
 });

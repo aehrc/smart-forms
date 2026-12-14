@@ -84,6 +84,9 @@ export interface BuildFormParams {
 // Aborted when a newer buildForm() call starts, so that only the most recent call writes to the stores
 let latestBuildController: AbortController | null = null;
 
+// The promise of the most recent buildForm() call
+let latestBuild: Promise<boolean> | null = null;
+
 // True from when a build publishes its questionnaire until a build completes
 let isUnfinishedFormInStores = false;
 
@@ -109,7 +112,25 @@ let isUnfinishedFormInStores = false;
  *
  * @author Sean Fong
  */
-export async function buildForm(params: BuildFormParams): Promise<boolean> {
+export function buildForm(params: BuildFormParams): Promise<boolean> {
+  const build = buildLatestForm(params);
+  latestBuild = build;
+  return build;
+}
+
+/**
+ * Resolves once the most recent `buildForm()` call has settled, following any newer calls made meanwhile.
+ * Used by the hooks, whose own build can be replaced by a `buildForm()` call made elsewhere.
+ */
+export async function waitForLatestBuild(): Promise<void> {
+  let build: Promise<boolean> | null;
+  do {
+    build = latestBuild;
+    await build?.catch(() => {});
+  } while (build !== latestBuild);
+}
+
+async function buildLatestForm(params: BuildFormParams): Promise<boolean> {
   const {
     questionnaire,
     questionnaireResponse,
