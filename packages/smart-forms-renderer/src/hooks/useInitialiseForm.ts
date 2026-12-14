@@ -74,11 +74,18 @@ function useInitialiseForm(
       readOnly,
       terminologyServerUrl,
       additionalContext: additionalVariables
-    }).then(() => {
-      if (!cancelled) {
-        setIsBuilding(false);
-      }
-    });
+    })
+      .then(() => {
+        if (!cancelled) {
+          setIsBuilding(false);
+        }
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          setIsBuilding(false);
+        }
+        console.error('buildForm(): Failed to build form', e);
+      });
 
     return () => {
       cancelled = true;

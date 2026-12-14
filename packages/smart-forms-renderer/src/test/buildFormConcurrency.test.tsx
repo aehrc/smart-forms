@@ -311,4 +311,20 @@ describe.each([
     await waitFor(() => expect(result.current).toBe(false));
     expect(questionnaireStore.getState().sourceQuestionnaire.id).toBe('fresh-q');
   });
+
+  test('isBuilding is cleared when the build fails', async () => {
+    const error = new Error('build failed');
+    const original = questionnaireStore.getState().buildSourceQuestionnaire;
+    questionnaireStore.setState({ buildSourceQuestionnaire: () => Promise.reject(error) });
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const { result } = renderHook(() => useHook(freshQ));
+      await waitFor(() => expect(result.current).toBe(false));
+      expect(consoleError).toHaveBeenCalledWith('buildForm(): Failed to build form', error);
+    } finally {
+      questionnaireStore.setState({ buildSourceQuestionnaire: original });
+      consoleError.mockRestore();
+    }
+  });
 });
