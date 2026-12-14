@@ -125,8 +125,32 @@ describe('buildForm called again before an earlier call finishes', () => {
 
     gates['vs-stale'].resolve(expansion);
 
-    await expect(stalePromise).resolves.toBeUndefined();
-    await expect(freshPromise).resolves.toBeUndefined();
+    await expect(stalePromise).resolves.toBe(false);
+    await expect(freshPromise).resolves.toBe(true);
+  });
+
+  test('a superseded call resolves to false even if its remaining work fails', async () => {
+    const original = questionnaireStore.getState().buildSourceQuestionnaire;
+    const gate = deferred<void>();
+
+    try {
+      questionnaireStore.setState({
+        buildSourceQuestionnaire: async () => {
+          await gate.promise;
+          throw new Error('stale build failed');
+        }
+      });
+      const stalePromise = buildForm({ questionnaire: staleQ });
+      questionnaireStore.setState({ buildSourceQuestionnaire: original });
+
+      await expect(buildForm({ questionnaire: freshQ })).resolves.toBe(true);
+
+      gate.resolve();
+      await expect(stalePromise).resolves.toBe(false);
+      expect(questionnaireStore.getState().sourceQuestionnaire.id).toBe('fresh-q');
+    } finally {
+      questionnaireStore.setState({ buildSourceQuestionnaire: original });
+    }
   });
 });
 

@@ -86,7 +86,7 @@ jest.mock('@aehrc/smart-forms-renderer', () => ({
       url: () => mockTerminologyUrl()
     }
   },
-  buildForm: jest.fn(() => Promise.resolve())
+  buildForm: jest.fn(() => Promise.resolve(true))
 }));
 
 // Create typed mocks
@@ -396,6 +396,27 @@ describe('usePopulate', () => {
         preventDuplicate: true,
         action: expect.anything()
       });
+    });
+
+    it('should stop the spinner without a message when a newer build replaced this one', async () => {
+      const spinner = createSpinner(true, 'prepopulate');
+
+      mockPopulateQuestionnaire.mockResolvedValue({
+        populateSuccess: true,
+        populateResult: {
+          populatedResponse: mockResponse
+        }
+      });
+      mockBuildForm.mockResolvedValueOnce(false);
+
+      renderHook(() => usePopulate(spinner, mockOnStopSpinner));
+
+      // Wait for async operations
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(mockBuildForm).toHaveBeenCalled();
+      expect(mockOnStopSpinner).toHaveBeenCalled();
+      expect(mockEnqueueSnackbar).not.toHaveBeenCalled();
     });
 
     it('should handle successful population with issues (developer messages enabled)', async () => {

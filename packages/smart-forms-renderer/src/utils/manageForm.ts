@@ -97,13 +97,14 @@ let latestBuildController: AbortController | null = null;
  * - Overriding SDC UI controls via `sdcUiOverrideComponents`
  *
  * The most recent call wins. If `buildForm()` is called again before an earlier call finishes,
- * the earlier call stops writing to the stores and resolves without building its form.
+ * the earlier call stops writing to the stores and resolves to `false` without building its form.
  *
  * @param params - {@link BuildFormParams} containing the configuration for building the form
+ * @returns `true` if the form was built, `false` if a newer `buildForm()` call replaced this one
  *
  * @author Sean Fong
  */
-export async function buildForm(params: BuildFormParams): Promise<void> {
+export async function buildForm(params: BuildFormParams): Promise<boolean> {
   const {
     questionnaire,
     questionnaireResponse,
@@ -120,6 +121,13 @@ export async function buildForm(params: BuildFormParams): Promise<void> {
   latestBuildController = buildController;
   const signal = buildController.signal;
 
+  // Once a newer call has started, a failure in this call's remaining work is ignored: the call resolves to false
+  const rethrowUnlessReplaced = (error: unknown) => {
+    if (!signal.aborted) {
+      throw error;
+    }
+  };
+
   // Destroy previous questionnaire and questionnaireResponse state before building a new one
   if (rendererConfigOptions) {
     rendererConfigStore.getState().setRendererConfig(rendererConfigOptions);
@@ -134,20 +142,24 @@ export async function buildForm(params: BuildFormParams): Promise<void> {
 
   // QR is set to undefined here to prevent it from being initialised twice. This is defined like that for backward compatibility purposes.
   // Warning: setting the QR here breaks pre-pop. For initialisation logic, do it in questionnaireStore.getState().updateExpressions() with isInitialUpdate=true.
-  await questionnaireStore
-    .getState()
-    .buildSourceQuestionnaire(
-      questionnaire,
-      undefined,
-      additionalContext,
-      terminologyServerUrl,
-      readOnly,
-      qItemOverrideComponents,
-      sdcUiOverrideComponents,
-      signal
-    );
+  try {
+    await questionnaireStore
+      .getState()
+      .buildSourceQuestionnaire(
+        questionnaire,
+        undefined,
+        additionalContext,
+        terminologyServerUrl,
+        readOnly,
+        qItemOverrideComponents,
+        sdcUiOverrideComponents,
+        signal
+      );
+  } catch (error) {
+    rethrowUnlessReplaced(error);
+  }
   if (signal.aborted) {
-    return;
+    return false;
   }
 
   // Initialise an empty questionnaireResponse from a given questionnaire
@@ -161,11 +173,15 @@ export async function buildForm(params: BuildFormParams): Promise<void> {
   questionnaireResponseStore.getState().buildSourceResponse(initialisedQuestionnaireResponse);
 
   // Process expressions asynchronously
-  await questionnaireStore
-    .getState()
-    .updateExpressions(initialisedQuestionnaireResponse, true, signal);
+  try {
+    await questionnaireStore
+      .getState()
+      .updateExpressions(initialisedQuestionnaireResponse, true, signal);
+  } catch (error) {
+    rethrowUnlessReplaced(error);
+  }
   if (signal.aborted) {
-    return;
+    return false;
   }
 
   // Reset tabs and pages to the first tab/page if needed
@@ -177,6 +193,8 @@ export async function buildForm(params: BuildFormParams): Promise<void> {
   if (currentPageIndex !== 0) {
     questionnaireStore.getState().resetToFirstVisiblePage();
   }
+
+  return true;
 }
 
 /**
