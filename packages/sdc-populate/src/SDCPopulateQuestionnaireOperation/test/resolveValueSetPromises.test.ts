@@ -295,17 +295,53 @@ describe('filterValueSetAnswersRecursive', () => {
     expect(result?.answer).toEqual([{ valueCoding: { system: 'sys', code: '9' } }]);
   });
 
-  it('filters the answers of an item that also has child items', () => {
+  it('filters the child items of a group', () => {
+    const input = {
+      linkId: 'group',
+      item: [
+        {
+          linkId: 'q1',
+          answer: [
+            { valueCoding: { system: 'sys', code: 'a' } },
+            { valueCoding: { system: 'sys', code: 'c', display: 'Not an option' } }
+          ]
+        },
+        { linkId: 'q3', answer: [{ valueCoding: { system: 'sys', code: 'z' } }] }
+      ]
+    };
+
+    const result = filterValueSetAnswersRecursive(
+      input,
+      {},
+      mockAnswerOptions,
+      mockContainedResources,
+      new Set<string>()
+    );
+
+    // q3 has no answers left in its contained valueSet, so it is removed
+    expect(result).toEqual({
+      linkId: 'group',
+      item: [
+        { linkId: 'q1', answer: [{ valueCoding: { system: 'sys', code: 'a', display: 'A' } }] }
+      ]
+    });
+  });
+
+  it('filters the answers of a question and the child items nested within each answer', () => {
     const input = {
       linkId: 'q1',
       answer: [
-        { valueCoding: { system: 'sys', code: 'a' } },
-        { valueCoding: { system: 'sys', code: 'c', display: 'Not an option' } }
-      ],
-      item: [
         {
-          linkId: 'q2',
-          answer: [{ valueString: '1' }]
+          valueCoding: { system: 'sys', code: 'a' },
+          item: [{ linkId: 'q2', answer: [{ valueString: '1' }] }]
+        },
+        {
+          valueCoding: { system: 'sys', code: 'c', display: 'Not an option' },
+          item: [{ linkId: 'q2', answer: [{ valueString: '2' }] }]
+        },
+        {
+          valueString: 'b',
+          item: [{ linkId: 'q2', answer: [{ valueString: '1' }] }]
         }
       ]
     };
@@ -318,19 +354,28 @@ describe('filterValueSetAnswersRecursive', () => {
       new Set<string>()
     );
 
-    // the item's own answers are filtered and normalised like those of an item without children
-    expect(result?.answer).toEqual([{ valueCoding: { system: 'sys', code: 'a', display: 'A' } }]);
-    // child items are still filtered
-    expect(result?.item).toEqual([
+    const filteredChildItems = [
       { linkId: 'q2', answer: [{ valueCoding: { system: 'sys', code: '1', display: 'One' } }] }
-    ]);
+    ];
+    // the question's own answers are filtered and normalised, and keep their child items
+    expect(result).toEqual({
+      linkId: 'q1',
+      answer: [
+        { valueCoding: { system: 'sys', code: 'a', display: 'A' }, item: filteredChildItems },
+        { valueCoding: { system: 'sys', code: 'b', display: 'B' }, item: filteredChildItems }
+      ]
+    });
   });
 
-  it('keeps the child items when no answers of the item remain', () => {
+  it('removes a question and its child items when none of its answers remain', () => {
     const input = {
       linkId: 'q3',
-      answer: [{ valueCoding: { system: 'sys', code: 'z', display: 'Z' } }],
-      item: [{ linkId: 'q4', answer: [{ valueString: 'child answer' }] }]
+      answer: [
+        {
+          valueCoding: { system: 'sys', code: 'z', display: 'Z' },
+          item: [{ linkId: 'q4', answer: [{ valueString: 'child answer' }] }]
+        }
+      ]
     };
 
     const result = filterValueSetAnswersRecursive(
@@ -341,7 +386,6 @@ describe('filterValueSetAnswersRecursive', () => {
       new Set<string>()
     );
 
-    expect(result?.answer).toEqual([]);
-    expect(result?.item).toEqual([{ linkId: 'q4', answer: [{ valueString: 'child answer' }] }]);
+    expect(result).toBeNull();
   });
 });

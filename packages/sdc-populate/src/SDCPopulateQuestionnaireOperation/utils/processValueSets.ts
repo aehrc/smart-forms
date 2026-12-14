@@ -81,42 +81,46 @@ export function filterValueSetAnswersRecursive(
   containedResources: Record<string, ValueSet>,
   openChoiceLinkIds: Set<string>
 ): QuestionnaireResponseItem | null {
-  const items = qrItem.item;
-
-  if (items && items.length > 0) {
-    // iterate through items of item recursively
-    const qrItems: QuestionnaireResponseItem[] = items
-      .map((item) =>
+  const filterChildItems = (childQrItems: QuestionnaireResponseItem[]) =>
+    childQrItems
+      .map((childQrItem) =>
         filterValueSetAnswersRecursive(
-          item,
+          childQrItem,
           valueSetPromises,
           answerOptions,
           containedResources,
           openChoiceLinkIds
         )
       )
-      .filter((item): item is QuestionnaireResponseItem => item !== null);
+      .filter((childQrItem): childQrItem is QuestionnaireResponseItem => childQrItem !== null);
 
-    // A question with child items can have its own answers, so filter them too.
-    // Keep the item for its child items even if none of its own answers remain.
-    const filteredQrItem = filterItemAnswers(
-      qrItem,
-      valueSetPromises,
-      answerOptions,
-      containedResources,
-      openChoiceLinkIds
-    );
-
-    return { ...(filteredQrItem ?? { ...qrItem, answer: [] }), item: qrItems };
+  // Group: its child items nest directly within item.item
+  const items = qrItem.item;
+  if (items && items.length > 0) {
+    return { ...qrItem, item: filterChildItems(items) };
   }
 
-  return filterItemAnswers(
+  // Question: filter its own answers, then the child items nested within each remaining answer
+  const filteredQrItem = filterItemAnswers(
     qrItem,
     valueSetPromises,
     answerOptions,
     containedResources,
     openChoiceLinkIds
   );
+
+  if (!filteredQrItem?.answer) {
+    return filteredQrItem;
+  }
+
+  return {
+    ...filteredQrItem,
+    answer: filteredQrItem.answer.map((answer) =>
+      answer.item && answer.item.length > 0
+        ? { ...answer, item: filterChildItems(answer.item) }
+        : answer
+    )
+  };
 }
 
 function filterItemAnswers(
@@ -181,7 +185,9 @@ function filterAndNormaliseAnswers(
       const valueCoding = codingIsInOptions(answer.valueCoding, options);
       if (valueCoding) {
         const newAnswer: QuestionnaireResponseItemAnswer = {
-          valueCoding: valueCoding
+          valueCoding: valueCoding,
+          // Keep the child items nested within the answer
+          ...(answer.item ? { item: answer.item } : {})
         };
         newAnswers.push(newAnswer);
       } else if (isOpenChoice) {
@@ -197,7 +203,11 @@ function filterAndNormaliseAnswers(
     if (answer.valueString) {
       // attempt to obtain valueCodings in valueSet from valueString
       const newAnswer = parseStringToCoding(answer.valueString, options);
-      newAnswers.push(newAnswer);
+      newAnswers.push({
+        ...newAnswer,
+        // Keep the child items nested within the answer
+        ...(answer.item ? { item: answer.item } : {})
+      });
       continue;
     }
 

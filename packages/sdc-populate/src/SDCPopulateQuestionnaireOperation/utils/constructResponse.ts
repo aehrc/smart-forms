@@ -373,20 +373,32 @@ function constructGroupItem(params: ConstructGroupItemParams): QuestionnaireResp
     }
   }
 
-  if (qrItems.length > 0) {
-    return {
-      linkId: qItem.linkId,
-      text: qItem.text,
-      item: qrItems,
-      ...(populatedAnswers ? { answer: populatedAnswers } : {})
-    };
+  // Groups cannot have answers, so their child items nest directly within item.item
+  if (qItem.type === 'group') {
+    if (qrItems.length > 0) {
+      return {
+        linkId: qItem.linkId,
+        text: qItem.text,
+        item: qrItems
+      };
+    }
+
+    return null;
   }
 
-  if (populatedAnswers) {
+  // A question's child items must nest within each of its answers (answer[].item), see
+  // QuestionnaireResponse.item comments and qrs-1 in FHIR R4. A repeating question gets a copy of
+  // the child items under each answer.
+  // If the question has no answer, there is nowhere to put its child items, so they are dropped.
+  // The renderer does not show a question's child items until the question is answered anyway.
+  if (populatedAnswers && populatedAnswers.length > 0) {
     return {
       linkId: qItem.linkId,
       text: qItem.text,
-      answer: populatedAnswers
+      answer:
+        qrItems.length > 0
+          ? populatedAnswers.map((answer) => ({ ...answer, item: structuredClone(qrItems) }))
+          : populatedAnswers
     };
   }
 
