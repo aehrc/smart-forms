@@ -98,7 +98,7 @@ let latestBuildController: AbortController | null = null;
  *
  * The most recent call wins. If `buildForm()` is called again before an earlier call finishes,
  * the earlier call stops writing to the stores and resolves to `false` without building its form.
- * Form updates queued or in progress when `buildForm()` is called are discarded.
+ * Form updates queued or in progress when `buildForm()` is called, or made on the previous form while it builds, are discarded.
  *
  * @param params - {@link BuildFormParams} containing the configuration for building the form
  * @returns `true` if the form was built, `false` if a newer `buildForm()` call replaced this one
@@ -165,6 +165,9 @@ export async function buildForm(params: BuildFormParams): Promise<boolean> {
   if (signal.aborted) {
     return false;
   }
+
+  // Updates made on the previous form while this build was waiting would overwrite the new form
+  formUpdateQueueStore.getState().resetQueue();
 
   // Initialise an empty questionnaireResponse from a given questionnaire
   // Optionally takes in an existing questionnaireResponse to be initialised

@@ -328,3 +328,79 @@ describe.each([
     }
   });
 });
+
+describe('buildForm called while the previous form is still in use or unfinished', () => {
+  const calculatedN = {
+    linkId: 'n',
+    text: 'N',
+    type: 'integer' as const,
+    extension: [
+      {
+        url: 'http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-calculatedExpression',
+        valueExpression: { language: 'text/fhirpath', expression: '1 + 1' }
+      }
+    ]
+  };
+
+  const mockedProcessCalculatedExpressions = jest.mocked(processCalculatedExpressions);
+
+  function holdNextCalculation() {
+    const gate = deferred<void>();
+    const held = { started: false };
+    const actual = jest.requireActual('../utils/calculatedExpression').processCalculatedExpressions;
+    mockedProcessCalculatedExpressions.mockImplementationOnce(async (...args) => {
+      held.started = true;
+      await gate.promise;
+      return actual(...args);
+    });
+    return { gate, held };
+  }
+
+  afterEach(() => {
+    formUpdateQueueStore.setState({ queue: [], isProcessing: false });
+  });
+
+  test('an edit on the old form, made while the new form is building, does not overwrite the new form', async () => {
+    const oldQ: Questionnaire = {
+      resourceType: 'Questionnaire',
+      id: 'old-q',
+      status: 'draft',
+      item: [{ linkId: 's', text: 'S', type: 'string' }]
+    };
+    // Waits on the vs-fresh $expand, so the old form stays rendered and editable meanwhile
+    const newQ: Questionnaire = {
+      resourceType: 'Questionnaire',
+      id: 'new-q',
+      status: 'draft',
+      item: [
+        calculatedN,
+        { linkId: 'c', text: 'C', type: 'choice', answerValueSet: 'https://example.test/vs-fresh' }
+      ]
+    };
+
+    await buildForm({ questionnaire: oldQ, questionnaireResponse: response('old-qr') });
+    const newPromise = buildForm({
+      questionnaire: newQ,
+      questionnaireResponse: response('new-qr')
+    });
+    await waitFor(() => expect(requestedKeys).toContain('vs-fresh'));
+
+    // The user types into the old form; the update is enqueued after resetQueue() ran
+    const oldEdit = holdNextCalculation();
+    formUpdateQueueStore
+      .getState()
+      .enqueueFormUpdate({ questionnaireResponse: response('old-qr-edit') });
+    await waitFor(() => expect(oldEdit.held.started).toBe(true));
+
+    gates['vs-fresh'].resolve(expansion);
+    await expect(newPromise).resolves.toBe(true);
+
+    oldEdit.gate.resolve();
+    await waitFor(() => expect(formUpdateQueueStore.getState().isProcessing).toBe(false));
+    await flush();
+
+    expect(questionnaireStore.getState().sourceQuestionnaire.id).toBe('new-q');
+    expect(questionnaireStore.getState().calculatedExpressions).toHaveProperty('n');
+    expect(questionnaireResponseStore.getState().updatableResponse.id).toBe('new-qr');
+  });
+});
