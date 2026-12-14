@@ -98,6 +98,7 @@ let latestBuildController: AbortController | null = null;
  *
  * The most recent call wins. If `buildForm()` is called again before an earlier call finishes,
  * the earlier call stops writing to the stores and resolves to `false` without building its form.
+ * Form updates queued or in progress when `buildForm()` is called are discarded.
  *
  * @param params - {@link BuildFormParams} containing the configuration for building the form
  * @returns `true` if the form was built, `false` if a newer `buildForm()` call replaced this one
@@ -120,6 +121,9 @@ export async function buildForm(params: BuildFormParams): Promise<boolean> {
   const buildController = new AbortController();
   latestBuildController = buildController;
   const signal = buildController.signal;
+
+  // Updates queued or in progress belong to the previous form
+  formUpdateQueueStore.getState().resetQueue();
 
   // Once a newer call has started, a failure in this call's remaining work is ignored: the call resolves to false
   const rethrowUnlessReplaced = (error: unknown) => {

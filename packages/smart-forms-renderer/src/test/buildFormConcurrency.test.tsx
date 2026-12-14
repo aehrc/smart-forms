@@ -19,12 +19,23 @@ import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { Questionnaire, QuestionnaireResponse, ValueSet } from 'fhir/r4';
 import { questionnaireResponseStore, questionnaireStore, terminologyServerStore } from '../stores';
+import { formUpdateQueueStore } from '../stores/formUpdateQueueStore';
 import { buildForm, destroyForm } from '../utils/manageForm';
+import { processCalculatedExpressions } from '../utils/calculatedExpression';
 import useBuildForm from '../hooks/useBuildForm';
 import useInitialiseForm from '../hooks/useInitialiseForm';
 
 // Regression tests for https://github.com/aehrc/smart-forms/issues/2260:
 // the most recent buildForm() call wins, even when an earlier call finishes after it.
+
+// Calls the real implementation; a test can hold the next call to keep a form update in progress
+jest.mock('../utils/calculatedExpression', () => {
+  const actual = jest.requireActual('../utils/calculatedExpression');
+  return {
+    ...actual,
+    processCalculatedExpressions: jest.fn(actual.processCalculatedExpressions)
+  };
+});
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -151,6 +162,128 @@ describe('buildForm called again before an earlier call finishes', () => {
     } finally {
       questionnaireStore.setState({ buildSourceQuestionnaire: original });
     }
+  });
+});
+
+describe('form updates for the previous form when buildForm is called', () => {
+  const oldQ: Questionnaire = {
+    resourceType: 'Questionnaire',
+    id: 'old-q',
+    status: 'draft',
+    item: [{ linkId: 's', text: 'S', type: 'string' }]
+  };
+  const newQ: Questionnaire = {
+    resourceType: 'Questionnaire',
+    id: 'new-q',
+    status: 'draft',
+    item: [
+      {
+        linkId: 'n',
+        text: 'N',
+        type: 'integer',
+        extension: [
+          {
+            url: 'http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-calculatedExpression',
+            valueExpression: { language: 'text/fhirpath', expression: '1 + 1' }
+          }
+        ]
+      }
+    ]
+  };
+
+  const mockedProcessCalculatedExpressions = jest.mocked(processCalculatedExpressions);
+
+  // Holds the next processCalculatedExpressions() call until the returned gate is resolved
+  function holdNextCalculation() {
+    const gate = deferred<void>();
+    const held = { started: false };
+    const actual = jest.requireActual('../utils/calculatedExpression').processCalculatedExpressions;
+    mockedProcessCalculatedExpressions.mockImplementationOnce(async (...args) => {
+      held.started = true;
+      await gate.promise;
+      return actual(...args);
+    });
+    return { gate, held };
+  }
+
+  function enqueue(qr: QuestionnaireResponse) {
+    formUpdateQueueStore.getState().enqueueFormUpdate({ questionnaireResponse: qr });
+  }
+
+  async function waitForQueueIdle() {
+    await waitFor(() => expect(formUpdateQueueStore.getState().isProcessing).toBe(false));
+    await flush();
+  }
+
+  afterEach(() => {
+    formUpdateQueueStore.setState({ queue: [], isProcessing: false });
+  });
+
+  test('an update in progress does not overwrite the new form when it finishes', async () => {
+    await buildForm({ questionnaire: oldQ, questionnaireResponse: response('old-qr') });
+    const { gate, held } = holdNextCalculation();
+    enqueue(response('old-qr-edit'));
+    await waitFor(() => expect(held.started).toBe(true));
+
+    await buildForm({ questionnaire: newQ, questionnaireResponse: response('new-qr') });
+    expect(questionnaireStore.getState().calculatedExpressions).toHaveProperty('n');
+
+    gate.resolve();
+    await waitForQueueIdle();
+
+    expect(questionnaireStore.getState().sourceQuestionnaire.id).toBe('new-q');
+    expect(questionnaireStore.getState().calculatedExpressions).toHaveProperty('n');
+    expect(questionnaireResponseStore.getState().updatableResponse.id).toBe('new-qr');
+  });
+
+  test('queued updates are discarded and never write to the new form', async () => {
+    await buildForm({ questionnaire: oldQ, questionnaireResponse: response('old-qr') });
+    const { gate, held } = holdNextCalculation();
+    enqueue(response('old-qr-edit-1'));
+    await waitFor(() => expect(held.started).toBe(true));
+    enqueue(response('old-qr-edit-2'));
+
+    await buildForm({ questionnaire: newQ, questionnaireResponse: response('new-qr') });
+    expect(formUpdateQueueStore.getState().queue).toEqual([]);
+
+    gate.resolve();
+    await waitForQueueIdle();
+
+    expect(questionnaireResponseStore.getState().updatableResponse.id).toBe('new-qr');
+  });
+
+  test('updates made on the new form are not dropped when the stopped update finishes', async () => {
+    await buildForm({ questionnaire: oldQ, questionnaireResponse: response('old-qr') });
+    const stopped = holdNextCalculation();
+    enqueue(response('old-qr-edit'));
+    await waitFor(() => expect(stopped.held.started).toBe(true));
+
+    await buildForm({ questionnaire: newQ, questionnaireResponse: response('new-qr') });
+
+    // The new form's first update is in progress and its second is queued
+    const current = holdNextCalculation();
+    const firstEdit = response('new-qr-edit-1');
+    const secondEdit = response('new-qr-edit-2');
+    enqueue(firstEdit);
+    await waitFor(() => expect(current.held.started).toBe(true));
+    enqueue(secondEdit);
+
+    // The stopped update finishes first: the new form's queue is untouched
+    stopped.gate.resolve();
+    await flush();
+    expect(formUpdateQueueStore.getState().isProcessing).toBe(true);
+    expect(
+      formUpdateQueueStore.getState().queue.map((task) => task.questionnaireResponse.id)
+    ).toEqual(['new-qr-edit-1', 'new-qr-edit-2']);
+
+    current.gate.resolve();
+    await waitForQueueIdle();
+
+    expect(questionnaireResponseStore.getState().updatableResponse.id).toBe('new-qr-edit-2');
+    expect(formUpdateQueueStore.getState().queue).toEqual([]);
+    const processedIds = mockedProcessCalculatedExpressions.mock.calls.map(([, qr]) => qr.id);
+    expect(processedIds.filter((id) => id === 'new-qr-edit-1')).toHaveLength(1);
+    expect(processedIds.filter((id) => id === 'new-qr-edit-2')).toHaveLength(1);
   });
 });
 

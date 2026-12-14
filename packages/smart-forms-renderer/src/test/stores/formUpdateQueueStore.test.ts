@@ -116,7 +116,11 @@ describe('formUpdateQueueStore', () => {
 
       await waitFor(() => {
         expect(mockUpdateResponse).toHaveBeenCalledWith(task.questionnaireResponse, false);
-        expect(mockUpdateExpressions).toHaveBeenCalledWith(task.questionnaireResponse, false);
+        expect(mockUpdateExpressions).toHaveBeenCalledWith(
+          task.questionnaireResponse,
+          false,
+          expect.any(AbortSignal)
+        );
       });
     });
   });
@@ -155,7 +159,11 @@ describe('formUpdateQueueStore', () => {
 
       // Should call update functions
       expect(mockUpdateResponse).toHaveBeenCalledWith(task.questionnaireResponse, false);
-      expect(mockUpdateExpressions).toHaveBeenCalledWith(task.questionnaireResponse, false);
+      expect(mockUpdateExpressions).toHaveBeenCalledWith(
+        task.questionnaireResponse,
+        false,
+        expect.any(AbortSignal)
+      );
 
       // Should remove processed task and stop processing
       const state = formUpdateQueueStore.getState();
@@ -182,6 +190,28 @@ describe('formUpdateQueueStore', () => {
       const state = formUpdateQueueStore.getState();
       expect(state.queue).toHaveLength(0);
       expect(state.isProcessing).toBe(false);
+    });
+  });
+
+  describe('resetQueue', () => {
+    it('stops a task that is reset as soon as it starts processing', async () => {
+      const unsubscribe = formUpdateQueueStore.subscribe((state, previous) => {
+        if (state.isProcessing && !previous.isProcessing) {
+          formUpdateQueueStore.getState().resetQueue();
+        }
+      });
+
+      try {
+        formUpdateQueueStore.setState({ queue: [createMockTask('1')] });
+        await formUpdateQueueStore.getState()._startProcessing();
+      } finally {
+        unsubscribe();
+      }
+
+      expect(mockUpdateResponse).not.toHaveBeenCalled();
+      expect(mockUpdateExpressions).not.toHaveBeenCalled();
+      expect(formUpdateQueueStore.getState().queue).toEqual([]);
+      expect(formUpdateQueueStore.getState().isProcessing).toBe(false);
     });
   });
 
