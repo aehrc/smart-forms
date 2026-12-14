@@ -18,9 +18,14 @@
 import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { Questionnaire, QuestionnaireResponse, ValueSet } from 'fhir/r4';
-import { questionnaireResponseStore, questionnaireStore, terminologyServerStore } from '../stores';
+import {
+  questionnaireResponseStore,
+  questionnaireStore,
+  rendererConfigStore,
+  terminologyServerStore
+} from '../stores';
 import { formUpdateQueueStore } from '../stores/formUpdateQueueStore';
-import { buildForm, destroyForm } from '../utils/manageForm';
+import { buildForm, destroyForm, waitForLatestBuild } from '../utils/manageForm';
 import { processCalculatedExpressions } from '../utils/calculatedExpression';
 import useBuildForm from '../hooks/useBuildForm';
 import useInitialiseForm from '../hooks/useInitialiseForm';
@@ -100,6 +105,12 @@ afterEach(() => {
   terminologyServerStore.getState().resetRequestOptions();
   destroyForm();
 });
+
+// The renderer hooks that build a form, each rendered with a questionnaire
+const hookCases: [string, (questionnaire: Questionnaire) => boolean][] = [
+  ['useBuildForm', (questionnaire) => useBuildForm({ questionnaire }) as boolean],
+  ['useInitialiseForm', (questionnaire) => useInitialiseForm(questionnaire)]
+];
 
 async function flush() {
   await act(async () => {
@@ -287,47 +298,47 @@ describe('form updates for the previous form when buildForm is called', () => {
   });
 });
 
-describe.each([
-  ['useBuildForm', (questionnaire: Questionnaire) => useBuildForm({ questionnaire }) as boolean],
-  ['useInitialiseForm', (questionnaire: Questionnaire) => useInitialiseForm(questionnaire)]
-])('%s rerendered with a new questionnaire while the first build is waiting', (_, useHook) => {
-  test('isBuilding is not cleared by the superseded build, and the new form is built', async () => {
-    const freshChoiceQ = choiceQuestionnaire('fresh-q', 'https://example.test/vs-fresh');
+describe.each(hookCases)(
+  '%s rerendered with a new questionnaire while the first build is waiting',
+  (_, useHook) => {
+    test('isBuilding is not cleared by the superseded build, and the new form is built', async () => {
+      const freshChoiceQ = choiceQuestionnaire('fresh-q', 'https://example.test/vs-fresh');
 
-    const { result, rerender } = renderHook(({ questionnaire }) => useHook(questionnaire), {
-      initialProps: { questionnaire: staleQ }
-    });
-    await waitFor(() => expect(requestedKeys).toContain('vs-stale'));
+      const { result, rerender } = renderHook(({ questionnaire }) => useHook(questionnaire), {
+        initialProps: { questionnaire: staleQ }
+      });
+      await waitFor(() => expect(requestedKeys).toContain('vs-stale'));
 
-    rerender({ questionnaire: freshChoiceQ });
-    await waitFor(() => expect(requestedKeys).toContain('vs-fresh'));
+      rerender({ questionnaire: freshChoiceQ });
+      await waitFor(() => expect(requestedKeys).toContain('vs-fresh'));
 
-    // The superseded build finishes first: the form is still building
-    gates['vs-stale'].resolve(expansion);
-    await flush();
-    expect(result.current).toBe(true);
+      // The superseded build finishes first: the form is still building
+      gates['vs-stale'].resolve(expansion);
+      await flush();
+      expect(result.current).toBe(true);
 
-    gates['vs-fresh'].resolve(expansion);
-    await waitFor(() => expect(result.current).toBe(false));
-    expect(questionnaireStore.getState().sourceQuestionnaire.id).toBe('fresh-q');
-  });
-
-  test('isBuilding is cleared when the build fails', async () => {
-    const error = new Error('build failed');
-    const original = questionnaireStore.getState().buildSourceQuestionnaire;
-    questionnaireStore.setState({ buildSourceQuestionnaire: () => Promise.reject(error) });
-    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
-
-    try {
-      const { result } = renderHook(() => useHook(freshQ));
+      gates['vs-fresh'].resolve(expansion);
       await waitFor(() => expect(result.current).toBe(false));
-      expect(consoleError).toHaveBeenCalledWith('buildForm(): Failed to build form', error);
-    } finally {
-      questionnaireStore.setState({ buildSourceQuestionnaire: original });
-      consoleError.mockRestore();
-    }
-  });
-});
+      expect(questionnaireStore.getState().sourceQuestionnaire.id).toBe('fresh-q');
+    });
+
+    test('isBuilding is cleared when the build fails', async () => {
+      const error = new Error('build failed');
+      const original = questionnaireStore.getState().buildSourceQuestionnaire;
+      questionnaireStore.setState({ buildSourceQuestionnaire: () => Promise.reject(error) });
+      const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+      try {
+        const { result } = renderHook(() => useHook(freshQ));
+        await waitFor(() => expect(result.current).toBe(false));
+        expect(consoleError).toHaveBeenCalledWith('buildForm(): Failed to build form', error);
+      } finally {
+        questionnaireStore.setState({ buildSourceQuestionnaire: original });
+        consoleError.mockRestore();
+      }
+    });
+  }
+);
 
 describe('buildForm called while the previous form is still in use or unfinished', () => {
   const calculatedN = {
@@ -444,10 +455,7 @@ describe('buildForm called while the previous form is still in use or unfinished
     expect(['no form A', 'complete form A']).toContain(formState);
   });
 
-  test.each([
-    ['useBuildForm', (questionnaire: Questionnaire) => useBuildForm({ questionnaire }) as boolean],
-    ['useInitialiseForm', (questionnaire: Questionnaire) => useInitialiseForm(questionnaire)]
-  ])(
+  test.each(hookCases)(
     '%s keeps isBuilding true while a buildForm() call made elsewhere is still building',
     async (_, useHook) => {
       const { result } = renderHook(() => useHook(staleQ));
@@ -468,6 +476,245 @@ describe('buildForm called while the previous form is still in use or unfinished
       gates['vs-fresh'].resolve(expansion);
       await expect(externalPromise).resolves.toBe(true);
       await waitFor(() => expect(result.current).toBe(false));
+    }
+  );
+});
+
+describe('buildForm called by a store subscriber, or failing after it replaced another call', () => {
+  const mockedProcessCalculatedExpressions = jest.mocked(processCalculatedExpressions);
+  const originalBuildSourceQuestionnaire = questionnaireStore.getState().buildSourceQuestionnaire;
+  const error = new Error('build failed');
+
+  function stringQuestionnaire(id: string): Questionnaire {
+    return {
+      resourceType: 'Questionnaire',
+      id,
+      status: 'draft',
+      item: [{ linkId: 's', text: 'S', type: 'string' }]
+    };
+  }
+
+  function holdNextCalculation() {
+    const gate = deferred<void>();
+    const held = { started: false };
+    const actual = jest.requireActual('../utils/calculatedExpression').processCalculatedExpressions;
+    mockedProcessCalculatedExpressions.mockImplementationOnce(async (...args) => {
+      held.started = true;
+      await gate.promise;
+      return actual(...args);
+    });
+    return { gate, held };
+  }
+
+  function expectNoForm() {
+    expect(questionnaireStore.getState().sourceQuestionnaire.id).toBeUndefined();
+    expect(questionnaireResponseStore.getState().sourceResponse.id).toBeUndefined();
+    expect(questionnaireResponseStore.getState().updatableResponse.id).toBeUndefined();
+  }
+
+  afterEach(() => {
+    questionnaireStore.setState({ buildSourceQuestionnaire: originalBuildSourceQuestionnaire });
+    formUpdateQueueStore.setState({ queue: [], isProcessing: false });
+  });
+
+  test('a call that fails before publishing its form keeps the last built form', async () => {
+    await buildForm({
+      questionnaire: stringQuestionnaire('built-q'),
+      questionnaireResponse: response('built-qr')
+    });
+
+    questionnaireStore.setState({ buildSourceQuestionnaire: () => Promise.reject(error) });
+    await expect(buildForm({ questionnaire: stringQuestionnaire('b-q') })).rejects.toBe(error);
+
+    expect(questionnaireStore.getState().sourceQuestionnaire.id).toBe('built-q');
+    expect(questionnaireResponseStore.getState().sourceResponse.id).toBe('built-qr');
+  });
+
+  test('a newer call that fails leaves no half-built form, even when started while the earlier call publishes its questionnaire', async () => {
+    await buildForm({
+      questionnaire: stringQuestionnaire('built-q'),
+      questionnaireResponse: response('built-qr')
+    });
+
+    let newerPromise!: Promise<boolean>;
+    const unsubscribe = questionnaireStore.subscribe((state) => {
+      if (state.sourceQuestionnaire.id !== 'a-q') {
+        return;
+      }
+      unsubscribe();
+      questionnaireStore.setState({ buildSourceQuestionnaire: () => Promise.reject(error) });
+      newerPromise = buildForm({ questionnaire: stringQuestionnaire('b-q') });
+    });
+
+    try {
+      await expect(
+        buildForm({
+          questionnaire: stringQuestionnaire('a-q'),
+          questionnaireResponse: response('a-qr')
+        })
+      ).resolves.toBe(false);
+      await expect(newerPromise).rejects.toBe(error);
+    } finally {
+      unsubscribe();
+    }
+
+    expectNoForm();
+  });
+
+  test('a newer call that fails in its own first expression run leaves no half-built form', async () => {
+    const aCalculation = holdNextCalculation();
+    const aPromise = buildForm({
+      questionnaire: stringQuestionnaire('a-q'),
+      questionnaireResponse: response('a-qr')
+    });
+    await waitFor(() => expect(aCalculation.held.started).toBe(true));
+
+    mockedProcessCalculatedExpressions.mockRejectedValueOnce(error);
+    await expect(
+      buildForm({
+        questionnaire: stringQuestionnaire('b-q'),
+        questionnaireResponse: response('b-qr')
+      })
+    ).rejects.toBe(error);
+    expectNoForm();
+
+    aCalculation.gate.resolve();
+    await expect(aPromise).resolves.toBe(false);
+    expectNoForm();
+  });
+
+  test('an edit on the replaced form does not restore it after the newer call fails', async () => {
+    const aCalculation = holdNextCalculation();
+    const aPromise = buildForm({
+      questionnaire: stringQuestionnaire('a-q'),
+      questionnaireResponse: response('a-qr')
+    });
+    await waitFor(() => expect(aCalculation.held.started).toBe(true));
+
+    const bGate = deferred<void>();
+    questionnaireStore.setState({
+      buildSourceQuestionnaire: async () => {
+        await bGate.promise;
+        throw error;
+      }
+    });
+    const bPromise = buildForm({ questionnaire: stringQuestionnaire('b-q') });
+
+    // The user edits form A while B is building
+    const edit = holdNextCalculation();
+    formUpdateQueueStore
+      .getState()
+      .enqueueFormUpdate({ questionnaireResponse: response('a-edit') });
+    await waitFor(() => expect(edit.held.started).toBe(true));
+
+    bGate.resolve();
+    await expect(bPromise).rejects.toBe(error);
+    expectNoForm();
+
+    aCalculation.gate.resolve();
+    await expect(aPromise).resolves.toBe(false);
+    edit.gate.resolve();
+    await waitFor(() => expect(formUpdateQueueStore.getState().isProcessing).toBe(false));
+    await flush();
+
+    expectNoForm();
+  });
+
+  test('a newer call started by a config subscriber keeps its terminology URL and is the one waited for', async () => {
+    const configBefore = rendererConfigStore.getState();
+    const bGate = deferred<void>();
+    questionnaireStore.setState({
+      buildSourceQuestionnaire: async (...args) => {
+        if (args[0].id === 'b-q') {
+          await bGate.promise;
+        }
+        return originalBuildSourceQuestionnaire(...args);
+      }
+    });
+
+    let newerPromise!: Promise<boolean>;
+    const unsubscribe = rendererConfigStore.subscribe(() => {
+      unsubscribe();
+      newerPromise = buildForm({
+        questionnaire: stringQuestionnaire('b-q'),
+        terminologyServerUrl: 'https://b.example.test'
+      });
+    });
+
+    try {
+      await expect(
+        buildForm({
+          questionnaire: stringQuestionnaire('a-q'),
+          rendererConfigOptions: { hideQuestionnaireTitle: true },
+          terminologyServerUrl: 'https://a.example.test'
+        })
+      ).resolves.toBe(false);
+      expect(terminologyServerStore.getState().url).toBe('https://b.example.test');
+
+      let isSettled = false;
+      const waiting = waitForLatestBuild().then(() => {
+        isSettled = true;
+      });
+      await flush();
+      expect(isSettled).toBe(false);
+
+      bGate.resolve();
+      await expect(newerPromise).resolves.toBe(true);
+      await waiting;
+      expect(terminologyServerStore.getState().url).toBe('https://b.example.test');
+    } finally {
+      unsubscribe();
+      rendererConfigStore.setState(configBefore, true);
+    }
+  });
+
+  test('a call replaced while it resets the page resolves to false', async () => {
+    let newerPromise!: Promise<boolean>;
+    const unsubscribe = questionnaireStore.subscribe((state, previous) => {
+      if (state.sourceQuestionnaire.id !== 'a-q') {
+        return;
+      }
+      // The user moves to the next page as soon as form A appears
+      if (previous.sourceQuestionnaire.id !== 'a-q') {
+        state.switchPage(1);
+      }
+      // Something navigates away from form A when its build resets the page
+      if (previous.currentPageIndex === 1 && state.currentPageIndex === 0) {
+        unsubscribe();
+        newerPromise = buildForm({ questionnaire: stringQuestionnaire('b-q') });
+      }
+    });
+
+    try {
+      await expect(buildForm({ questionnaire: stringQuestionnaire('a-q') })).resolves.toBe(false);
+      await expect(newerPromise).resolves.toBe(true);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  test.each(hookCases)(
+    '%s stops building when a third call wins while the second is still waiting',
+    async (_, useHook) => {
+      const { result } = renderHook(() => useHook(staleQ));
+      await waitFor(() => expect(requestedKeys).toContain('vs-stale'));
+
+      const secondPromise = buildForm({
+        questionnaire: choiceQuestionnaire('second-q', 'https://example.test/vs-fresh')
+      });
+      await waitFor(() => expect(requestedKeys).toContain('vs-fresh'));
+      gates['vs-stale'].resolve(expansion);
+      await flush();
+      expect(result.current).toBe(true);
+
+      // A third call replaces the second and finishes while the second is still waiting
+      await act(async () => {
+        await expect(buildForm({ questionnaire: freshQ })).resolves.toBe(true);
+      });
+      await waitFor(() => expect(result.current).toBe(false));
+
+      gates['vs-fresh'].resolve(expansion);
+      await expect(secondPromise).resolves.toBe(false);
     }
   );
 });

@@ -84,11 +84,11 @@ export interface BuildFormParams {
 // Aborted when a newer buildForm() call starts, so that only the most recent call writes to the stores
 let latestBuildController: AbortController | null = null;
 
-// The promise of the most recent buildForm() call
-let latestBuild: Promise<boolean> | null = null;
+// The most recent buildForm() call: its promise, and its signal, aborted when a newer call replaces it
+let latestBuild: { promise: Promise<boolean>; signal: AbortSignal } | null = null;
 
-// True from when a build publishes its questionnaire until a build completes
-let isUnfinishedFormInStores = false;
+// True from when a buildForm() call starts writing to the stores until a call completes or fails
+let isBuildInProgress = false;
 
 /**
  * Build the form with an initial Questionnaire and an optional filled QuestionnaireResponse.
@@ -105,7 +105,8 @@ let isUnfinishedFormInStores = false;
  * The most recent call wins. If `buildForm()` is called again before an earlier call finishes,
  * the earlier call stops writing to the stores and resolves to `false` without building its form.
  * Form updates queued or in progress when `buildForm()` is called, or made on the previous form while it builds, are discarded.
- * If this call fails after replacing an earlier call that had not finished, the form is destroyed rather than left half-built.
+ * If this call fails after it published its form, or while an earlier call it replaced was unfinished,
+ * the form is destroyed rather than left half-built. Otherwise, the last built form is kept.
  *
  * @param params - {@link BuildFormParams} containing the configuration for building the form
  * @returns `true` if the form was built, `false` if a newer `buildForm()` call replaced this one
@@ -113,9 +114,18 @@ let isUnfinishedFormInStores = false;
  * @author Sean Fong
  */
 export function buildForm(params: BuildFormParams): Promise<boolean> {
-  const build = buildLatestForm(params);
-  latestBuild = build;
-  return build;
+  latestBuildController?.abort();
+  const buildController = new AbortController();
+  latestBuildController = buildController;
+  const signal = buildController.signal;
+
+  const promise = buildFormUntilReplaced(params, signal);
+
+  // A store subscriber may have started a newer call while this one was writing: that call is the latest
+  if (!signal.aborted) {
+    latestBuild = { promise, signal };
+  }
+  return promise;
 }
 
 /**
@@ -123,14 +133,30 @@ export function buildForm(params: BuildFormParams): Promise<boolean> {
  * Used by the hooks, whose own build can be replaced by a `buildForm()` call made elsewhere.
  */
 export async function waitForLatestBuild(): Promise<void> {
-  let build: Promise<boolean> | null;
-  do {
+  let build = latestBuild;
+  while (build) {
+    // Stop waiting for a build as soon as a newer call replaces it
+    const { promise, signal } = build;
+    await Promise.race([
+      promise.catch(() => {}),
+      new Promise<void>((resolve) => {
+        if (signal.aborted) {
+          resolve();
+        }
+        signal.addEventListener('abort', () => resolve(), { once: true });
+      })
+    ]);
+    if (build === latestBuild) {
+      return;
+    }
     build = latestBuild;
-    await build?.catch(() => {});
-  } while (build !== latestBuild);
+  }
 }
 
-async function buildLatestForm(params: BuildFormParams): Promise<boolean> {
+async function buildFormUntilReplaced(
+  params: BuildFormParams,
+  signal: AbortSignal
+): Promise<boolean> {
   const {
     questionnaire,
     questionnaireResponse,
@@ -142,24 +168,39 @@ async function buildLatestForm(params: BuildFormParams): Promise<boolean> {
     sdcUiOverrideComponents
   } = params;
 
-  latestBuildController?.abort();
-  const buildController = new AbortController();
-  latestBuildController = buildController;
-  const signal = buildController.signal;
+  const replacesUnfinishedBuild = isBuildInProgress;
+  isBuildInProgress = true;
+  let isPublished = false;
+
+  // Once a newer call has started, a failure in this call's remaining work is ignored: the call resolves to false.
+  // Otherwise, a form that this call or the call it replaced only partly built is destroyed before rethrowing.
+  const handleFailure = (error: unknown) => {
+    if (signal.aborted) {
+      return;
+    }
+    isBuildInProgress = false;
+    if (isPublished || replacesUnfinishedBuild) {
+      formUpdateQueueStore.getState().resetQueue();
+      destroyForm();
+    }
+    throw error;
+  };
+
+  // A store subscriber may start a newer buildForm() call during any store write,
+  // so the signal is checked after each one
 
   // Updates queued or in progress belong to the previous form
   formUpdateQueueStore.getState().resetQueue();
-
-  // Once a newer call has started, a failure in this call's remaining work is ignored: the call resolves to false
-  const rethrowUnlessReplaced = (error: unknown) => {
-    if (!signal.aborted) {
-      throw error;
-    }
-  };
+  if (signal.aborted) {
+    return false;
+  }
 
   // Destroy previous questionnaire and questionnaireResponse state before building a new one
   if (rendererConfigOptions) {
     rendererConfigStore.getState().setRendererConfig(rendererConfigOptions);
+    if (signal.aborted) {
+      return false;
+    }
   }
 
   // Reset terminology server
@@ -167,6 +208,9 @@ async function buildLatestForm(params: BuildFormParams): Promise<boolean> {
     terminologyServerStore.getState().setUrl(terminologyServerUrl);
   } else {
     terminologyServerStore.getState().resetUrl();
+  }
+  if (signal.aborted) {
+    return false;
   }
 
   // QR is set to undefined here to prevent it from being initialised twice. This is defined like that for backward compatibility purposes.
@@ -185,20 +229,18 @@ async function buildLatestForm(params: BuildFormParams): Promise<boolean> {
         signal
       );
   } catch (error) {
-    // An earlier build this call replaced may have stopped halfway: don't leave its form in the stores
-    if (!signal.aborted && isUnfinishedFormInStores) {
-      destroyForm();
-      isUnfinishedFormInStores = false;
-    }
-    rethrowUnlessReplaced(error);
+    handleFailure(error);
   }
   if (signal.aborted) {
     return false;
   }
-  isUnfinishedFormInStores = true;
+  isPublished = true;
 
   // Updates made on the previous form while this build was waiting would overwrite the new form
   formUpdateQueueStore.getState().resetQueue();
+  if (signal.aborted) {
+    return false;
+  }
 
   // Initialise an empty questionnaireResponse from a given questionnaire
   // Optionally takes in an existing questionnaireResponse to be initialised
@@ -209,6 +251,9 @@ async function buildLatestForm(params: BuildFormParams): Promise<boolean> {
 
   // Set initialised QuestionnaireResponse as the source response in the store
   questionnaireResponseStore.getState().buildSourceResponse(initialisedQuestionnaireResponse);
+  if (signal.aborted) {
+    return false;
+  }
 
   // Process expressions asynchronously
   try {
@@ -216,7 +261,7 @@ async function buildLatestForm(params: BuildFormParams): Promise<boolean> {
       .getState()
       .updateExpressions(initialisedQuestionnaireResponse, true, signal);
   } catch (error) {
-    rethrowUnlessReplaced(error);
+    handleFailure(error);
   }
   if (signal.aborted) {
     return false;
@@ -227,12 +272,18 @@ async function buildLatestForm(params: BuildFormParams): Promise<boolean> {
   const { currentTabIndex, currentPageIndex } = questionnaireStore.getState();
   if (currentTabIndex !== 0) {
     questionnaireStore.getState().resetToFirstVisibleTab();
+    if (signal.aborted) {
+      return false;
+    }
   }
   if (currentPageIndex !== 0) {
     questionnaireStore.getState().resetToFirstVisiblePage();
+    if (signal.aborted) {
+      return false;
+    }
   }
 
-  isUnfinishedFormInStores = false;
+  isBuildInProgress = false;
   return true;
 }
 
