@@ -403,4 +403,44 @@ describe('buildForm called while the previous form is still in use or unfinished
     expect(questionnaireStore.getState().calculatedExpressions).toHaveProperty('n');
     expect(questionnaireResponseStore.getState().updatableResponse.id).toBe('new-qr');
   });
+
+  test('when the newer build fails, the replaced build does not leave a half-built form', async () => {
+    const formA: Questionnaire = {
+      resourceType: 'Questionnaire',
+      id: 'a-q',
+      status: 'draft',
+      item: [calculatedN]
+    };
+
+    // Build A stops in its initial updateExpressions, before the calculated answer is written
+    const aCalculation = holdNextCalculation();
+    const aPromise = buildForm({ questionnaire: formA, questionnaireResponse: response('a-qr') });
+    await waitFor(() => expect(aCalculation.held.started).toBe(true));
+
+    // Build B replaces A, then fails (for example, the terminology server is down)
+    const original = questionnaireStore.getState().buildSourceQuestionnaire;
+    const error = new Error('terminology server down');
+    try {
+      questionnaireStore.setState({ buildSourceQuestionnaire: () => Promise.reject(error) });
+      await expect(buildForm({ questionnaire: freshQ })).rejects.toBe(error);
+    } finally {
+      questionnaireStore.setState({ buildSourceQuestionnaire: original });
+    }
+
+    aCalculation.gate.resolve();
+    await expect(aPromise).resolves.toBe(false);
+    await flush();
+
+    // Either A was finished, or no part of A is left in the stores
+    const nAnswer = questionnaireResponseStore
+      .getState()
+      .updatableResponse.item?.find((item) => item.linkId === 'n')?.answer?.[0]?.valueInteger;
+    const formState =
+      questionnaireStore.getState().sourceQuestionnaire.id !== 'a-q'
+        ? 'no form A'
+        : nAnswer === 2
+          ? 'complete form A'
+          : 'half-built form A';
+    expect(['no form A', 'complete form A']).toContain(formState);
+  });
 });

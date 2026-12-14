@@ -84,6 +84,9 @@ export interface BuildFormParams {
 // Aborted when a newer buildForm() call starts, so that only the most recent call writes to the stores
 let latestBuildController: AbortController | null = null;
 
+// True from when a build publishes its questionnaire until a build completes
+let isUnfinishedFormInStores = false;
+
 /**
  * Build the form with an initial Questionnaire and an optional filled QuestionnaireResponse.
  * If a QuestionnaireResponse is not provided, an empty QuestionnaireResponse is set as the initial QuestionnaireResponse.
@@ -99,6 +102,7 @@ let latestBuildController: AbortController | null = null;
  * The most recent call wins. If `buildForm()` is called again before an earlier call finishes,
  * the earlier call stops writing to the stores and resolves to `false` without building its form.
  * Form updates queued or in progress when `buildForm()` is called, or made on the previous form while it builds, are discarded.
+ * If this call fails after replacing an earlier call that had not finished, the form is destroyed rather than left half-built.
  *
  * @param params - {@link BuildFormParams} containing the configuration for building the form
  * @returns `true` if the form was built, `false` if a newer `buildForm()` call replaced this one
@@ -160,11 +164,17 @@ export async function buildForm(params: BuildFormParams): Promise<boolean> {
         signal
       );
   } catch (error) {
+    // An earlier build this call replaced may have stopped halfway: don't leave its form in the stores
+    if (!signal.aborted && isUnfinishedFormInStores) {
+      destroyForm();
+      isUnfinishedFormInStores = false;
+    }
     rethrowUnlessReplaced(error);
   }
   if (signal.aborted) {
     return false;
   }
+  isUnfinishedFormInStores = true;
 
   // Updates made on the previous form while this build was waiting would overwrite the new form
   formUpdateQueueStore.getState().resetQueue();
@@ -201,6 +211,7 @@ export async function buildForm(params: BuildFormParams): Promise<boolean> {
     questionnaireStore.getState().resetToFirstVisiblePage();
   }
 
+  isUnfinishedFormInStores = false;
   return true;
 }
 
