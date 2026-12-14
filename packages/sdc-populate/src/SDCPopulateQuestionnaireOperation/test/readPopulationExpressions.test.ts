@@ -18,6 +18,7 @@
 import { describe, expect, it } from '@jest/globals';
 import type { OperationOutcomeIssue, Questionnaire } from 'fhir/r4';
 import {
+  expressionUsesVariable,
   getInitialExpression,
   getItemPopulationContext,
   readPopulationExpressions
@@ -287,6 +288,21 @@ describe('readPopulationExpressions - expression language', () => {
 });
 
 describe('readPopulationExpressions - children of a skipped itemPopulationContext', () => {
+  const initialExpression = (expression: string) => [
+    { url: SDC_INITIAL_EXPR, valueExpression: { language: 'text/fhirpath', expression } }
+  ];
+
+  const skippedContext = (name: string) => [
+    {
+      url: SDC_ITEM_POP_CTX,
+      valueExpression: {
+        name,
+        language: 'application/x-fhir-query',
+        expression: 'RelatedPerson?patient={{%patient.id}}'
+      }
+    }
+  ];
+
   const questionnaire: Questionnaire = {
     resourceType: 'Questionnaire',
     status: 'active',
@@ -295,40 +311,103 @@ describe('readPopulationExpressions - children of a skipped itemPopulationContex
         linkId: 'relative',
         type: 'group',
         repeats: false,
-        extension: [
-          {
-            url: SDC_ITEM_POP_CTX,
-            valueExpression: {
-              name: 'relative',
-              language: 'application/x-fhir-query',
-              expression: 'RelatedPerson?patient={{%patient.id}}'
-            }
-          }
-        ],
+        extension: skippedContext('relative'),
         item: [
           {
             linkId: 'relative-given',
             type: 'string',
-            extension: [
+            extension: initialExpression('%relative.name.first().given.first()')
+          },
+          {
+            linkId: 'dob',
+            type: 'date',
+            extension: initialExpression('%patient.birthDate')
+          },
+          {
+            linkId: 'similar-name',
+            type: 'string',
+            extension: initialExpression('%relativeName')
+          },
+          {
+            linkId: 'nested-group',
+            type: 'group',
+            item: [
               {
-                url: SDC_INITIAL_EXPR,
-                valueExpression: {
-                  language: 'text/fhirpath',
-                  expression: '%relative.name.first().given.first()'
-                }
+                linkId: 'nested-relative-family',
+                type: 'string',
+                extension: initialExpression('%`relative`.name.first().family')
               }
             ]
+          }
+        ]
+      },
+      {
+        linkId: 'relative-repeat',
+        type: 'group',
+        repeats: true,
+        extension: skippedContext('relativeRepeat'),
+        item: [
+          {
+            linkId: 'relative-repeat-dob',
+            type: 'date',
+            extension: initialExpression('%patient.birthDate')
           }
         ]
       }
     ]
   };
 
-  it('does not read initialExpressions of children that use the skipped context', () => {
-    const issues: OperationOutcomeIssue[] = [];
-    const { initialExpressions } = readPopulationExpressions(questionnaire, issues);
+  it('does not read initialExpressions of children that use the skipped context, at any depth', () => {
+    const { initialExpressions } = readPopulationExpressions(questionnaire, []);
 
     expect(initialExpressions['relative-given']).toBeUndefined();
-    expect(issues).toHaveLength(1);
+    expect(initialExpressions['nested-relative-family']).toBeUndefined();
+  });
+
+  it('reads initialExpressions of children of a non-repeating group that do not use the skipped context', () => {
+    const { initialExpressions } = readPopulationExpressions(questionnaire, []);
+
+    expect(initialExpressions['dob']?.expression).toBe('%patient.birthDate');
+    expect(initialExpressions['similar-name']?.expression).toBe('%relativeName');
+  });
+
+  it('does not read initialExpressions of children of a repeating group with a skipped context', () => {
+    const { initialExpressions } = readPopulationExpressions(questionnaire, []);
+
+    // A repeating group with a skipped context creates no instances
+    expect(initialExpressions['relative-repeat-dob']).toBeUndefined();
+  });
+
+  it('reports a not-supported warning for the skipped context and for each child that uses it', () => {
+    const issues: OperationOutcomeIssue[] = [];
+    readPopulationExpressions(questionnaire, issues);
+
+    expect(issues.map((issue) => issue.details?.text)).toEqual([
+      'The itemPopulationContext of item relative is in application/x-fhir-query, which is not supported, so it was not evaluated.',
+      'The initialExpression of item relative-given uses %relative, the itemPopulationContext of item relative, which was not evaluated, so it was not evaluated either.',
+      'The initialExpression of item nested-relative-family uses %relative, the itemPopulationContext of item relative, which was not evaluated, so it was not evaluated either.',
+      'The itemPopulationContext of item relative-repeat is in application/x-fhir-query, which is not supported, so it was not evaluated.'
+    ]);
+    expect(issues.every((issue) => issue.code === 'not-supported')).toBe(true);
+  });
+});
+
+describe('expressionUsesVariable', () => {
+  it('matches %name and %`name`', () => {
+    expect(expressionUsesVariable('%rel.name', 'rel')).toBe(true);
+    expect(expressionUsesVariable('%rel', 'rel')).toBe(true);
+    expect(expressionUsesVariable("iif(%rel.exists(), 'y', 'n')", 'rel')).toBe(true);
+    expect(expressionUsesVariable('%`rel`.name', 'rel')).toBe(true);
+  });
+
+  it('does not match a longer variable name or the name without %', () => {
+    expect(expressionUsesVariable('%relative.name', 'rel')).toBe(false);
+    expect(expressionUsesVariable('%rel_2.name', 'rel')).toBe(false);
+    expect(expressionUsesVariable('rel.name', 'rel')).toBe(false);
+  });
+
+  it('treats special characters in the name literally', () => {
+    expect(expressionUsesVariable('%`a.b`.name', 'a.b')).toBe(true);
+    expect(expressionUsesVariable('%`axb`.name', 'a.b')).toBe(false);
   });
 });

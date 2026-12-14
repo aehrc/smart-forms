@@ -47,9 +47,18 @@ export function readPopulationExpressions(
   if (!questionnaire.item) return populationExpressions;
 
   questionnaire.item.forEach((item) => {
-    readQuestionnaireItemRecursive(item, populationExpressions, issues);
+    readQuestionnaireItemRecursive(item, populationExpressions, issues, false, []);
   });
   return populationExpressions;
+}
+
+/**
+ * An itemPopulationContext that was skipped because it is not in FHIRPath.
+ * Its variable is never set, so initialExpressions that use it cannot be evaluated.
+ */
+interface SkippedItemPopulationContext {
+  name: string;
+  linkId: string;
 }
 
 /**
@@ -57,13 +66,17 @@ export function readPopulationExpressions(
  * initialExpressions belonging to children of an itemPopulationContext group are excluded from the global map —
  * they are evaluated per-item in constructRepeatGroupInstances and must not be pre-evaluated against the full collection.
  *
+ * @param skippedContexts - itemPopulationContexts of ancestor groups that were skipped because they are not in
+ * FHIRPath. initialExpressions that use one of their variables are excluded and reported.
+ *
  * @author Sean Fong
  */
 function readQuestionnaireItemRecursive(
   item: QuestionnaireItem,
   populationExpressions: PopulationExpressions,
   issues: OperationOutcomeIssue[],
-  underItemPopulationContext = false
+  underItemPopulationContext: boolean,
+  skippedContexts: SkippedItemPopulationContext[]
 ): PopulationExpressions {
   reportUnsupportedPopulationExpressions(item, issues);
 
@@ -82,27 +95,37 @@ function readQuestionnaireItemRecursive(
 
     // Read initial expression of group item — skipped when under an itemPopulationContext
     if (!underItemPopulationContext) {
-      const initialExpression = getInitialExpression(item);
-      if (initialExpression && initialExpression.expression) {
-        populationExpressions.initialExpressions[item.linkId] = {
-          expression: initialExpression.expression,
-          value: undefined
-        };
-      }
+      readInitialExpression(item, populationExpressions, issues, skippedContexts);
     }
+
+    // A skipped itemPopulationContext (not FHIRPath) never sets its variable.
+    const unsupportedItemPopulationContext = getUnsupportedItemPopulationContext(item);
 
     // Children of a *repeating* itemPopulationContext group are evaluated per-item in
     // constructRepeatGroupInstances, so they must be excluded from the global map.
     // Non-repeating groups (repeats: false) with itemPopulationContext are single-instance;
     // their children are evaluated globally once the context variable is available.
-    // Children of a group whose itemPopulationContext was skipped (not FHIRPath) are also excluded,
-    // because the context variable they reference is never set.
+    // A repeating group whose itemPopulationContext was skipped creates no instances, so its children are
+    // excluded too.
     const childrenUnderContext =
       underItemPopulationContext ||
-      (!!itemPopulationContext && !!item.repeats) ||
-      hasUnsupportedItemPopulationContext(item);
+      ((!!itemPopulationContext || !!unsupportedItemPopulationContext) && !!item.repeats);
+
+    // Children of a non-repeating group whose itemPopulationContext was skipped are still evaluated, unless their
+    // initialExpression uses the skipped context's variable.
+    const childSkippedContexts =
+      unsupportedItemPopulationContext?.name && !item.repeats
+        ? [...skippedContexts, { name: unsupportedItemPopulationContext.name, linkId: item.linkId }]
+        : skippedContexts;
+
     items.forEach((item) => {
-      readQuestionnaireItemRecursive(item, populationExpressions, issues, childrenUnderContext);
+      readQuestionnaireItemRecursive(
+        item,
+        populationExpressions,
+        issues,
+        childrenUnderContext,
+        childSkippedContexts
+      );
     });
 
     return populationExpressions;
@@ -110,16 +133,54 @@ function readQuestionnaireItemRecursive(
 
   // Read initial expression of qItem — skipped when under an itemPopulationContext
   if (!underItemPopulationContext) {
-    const initialExpression = getInitialExpression(item);
-    if (initialExpression && initialExpression.expression) {
-      populationExpressions.initialExpressions[item.linkId] = {
-        expression: initialExpression.expression,
-        value: undefined
-      };
-    }
+    readInitialExpression(item, populationExpressions, issues, skippedContexts);
   }
 
   return populationExpressions;
+}
+
+/**
+ * Save the initialExpression of an item into the global map, unless it uses the variable of a skipped
+ * itemPopulationContext. In that case, report a "not-supported" warning instead.
+ * An initialExpression that uses a skipped variable indirectly (e.g. through another variable) is still saved, and
+ * fails when evaluated.
+ */
+function readInitialExpression(
+  item: QuestionnaireItem,
+  populationExpressions: PopulationExpressions,
+  issues: OperationOutcomeIssue[],
+  skippedContexts: SkippedItemPopulationContext[]
+) {
+  const initialExpression = getInitialExpression(item);
+  if (!initialExpression || !initialExpression.expression) {
+    return;
+  }
+
+  const skippedContext = skippedContexts.find((context) =>
+    expressionUsesVariable(initialExpression.expression ?? '', context.name)
+  );
+  if (skippedContext) {
+    issues.push(
+      createNotSupportedWarningIssue(
+        `The initialExpression of item ${item.linkId} uses %${skippedContext.name}, the itemPopulationContext of item ${skippedContext.linkId}, which was not evaluated, so it was not evaluated either.`
+      )
+    );
+    return;
+  }
+
+  populationExpressions.initialExpressions[item.linkId] = {
+    expression: initialExpression.expression,
+    value: undefined
+  };
+}
+
+/**
+ * Check if a FHIRPath expression uses an environment variable, written as %name or %`name`.
+ */
+export function expressionUsesVariable(expression: string, variableName: string): boolean {
+  const escapedName = variableName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const variablePattern = new RegExp(`%(${escapedName}(?![A-Za-z0-9_])|\`${escapedName}\`)`);
+  return variablePattern.test(expression);
 }
 
 /**
@@ -160,12 +221,15 @@ function isFhirPathExpression(expression: Expression): boolean {
   return expression.language === 'text/fhirpath';
 }
 
-function hasUnsupportedItemPopulationContext(item: QuestionnaireItem): boolean {
+/**
+ * Returns the itemPopulationContext of a questionnaireItem if it is NOT in FHIRPath, i.e. if it is skipped.
+ */
+function getUnsupportedItemPopulationContext(item: QuestionnaireItem): Expression | null {
   const valueExpression = item.extension?.find(
     (extension: Extension) => extension.url === ITEM_POPULATION_CONTEXT_URL
   )?.valueExpression;
 
-  return !!valueExpression && !isFhirPathExpression(valueExpression);
+  return valueExpression && !isFhirPathExpression(valueExpression) ? valueExpression : null;
 }
 
 /**

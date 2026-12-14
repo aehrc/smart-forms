@@ -711,3 +711,99 @@ describe('populate - expressions not in text/fhirpath', () => {
     ]);
   });
 });
+
+describe('populate - children of a skipped non-repeating itemPopulationContext', () => {
+  it('populates children that do not use the skipped context, and reports those that do', async () => {
+    const mockContext = {
+      resource: { resourceType: 'QuestionnaireResponse', status: 'in-progress' },
+      rootResource: { resourceType: 'QuestionnaireResponse', status: 'in-progress' },
+      patient: { resourceType: 'Patient', id: 'test-patient', birthDate: '1980-05-01' }
+    };
+
+    (createFhirPathContext as jest.Mock).mockImplementation(async () => mockContext);
+    (resolveLookupPromises as jest.Mock).mockImplementation(async () => ({}));
+
+    // Repro from the review of #2221
+    const questionnaire = {
+      resourceType: 'Questionnaire',
+      id: 'skipped-context-child',
+      status: 'draft',
+      item: [
+        {
+          linkId: 'grp',
+          type: 'group',
+          extension: [
+            {
+              url: SDC_ITEM_POP_CTX,
+              valueExpression: { name: 'rel', language: 'text/cql', expression: '[RelatedPerson]' }
+            }
+          ],
+          item: [
+            {
+              linkId: 'dob',
+              text: 'Date of birth',
+              type: 'date',
+              extension: [
+                {
+                  url: SDC_INITIAL_EXPR,
+                  valueExpression: { language: 'text/fhirpath', expression: '%patient.birthDate' }
+                }
+              ]
+            },
+            {
+              linkId: 'rel-given',
+              type: 'string',
+              extension: [
+                {
+                  url: SDC_INITIAL_EXPR,
+                  valueExpression: {
+                    language: 'text/fhirpath',
+                    expression: '%rel.name.first().given.first()'
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    };
+
+    const inputParameters: InputParameters = {
+      resourceType: 'Parameters',
+      parameter: [
+        { name: 'questionnaire', resource: questionnaire as any },
+        { name: 'subject', valueReference: { type: 'Patient', reference: 'Patient/test-patient' } }
+      ]
+    };
+
+    const result = (await populate(
+      inputParameters,
+      mockFetchResourceCallback,
+      mockFetchResourceCallbackConfig,
+      mockTerminologyCallback,
+      mockTerminologyCallbackConfig
+    )) as OutputParameters;
+
+    const response = result.parameter.find((p) => p.name === 'response')
+      ?.resource as QuestionnaireResponse;
+    const outcome = result.parameter.find((p) => p.name === 'issues')?.resource as OperationOutcome;
+
+    expect(response.item).toEqual([
+      {
+        linkId: 'grp',
+        item: [{ linkId: 'dob', text: 'Date of birth', answer: [{ valueDate: '1980-05-01' }] }]
+      }
+    ]);
+
+    expect(outcome.issue.map((i) => [i.code, i.details?.text])).toEqual([
+      [
+        'not-supported',
+        'The itemPopulationContext of item grp is in text/cql, which is not supported, so it was not evaluated.'
+      ],
+      [
+        'not-supported',
+        'The initialExpression of item rel-given uses %rel, the itemPopulationContext of item grp, which was not evaluated, so it was not evaluated either.'
+      ]
+    ]);
+  });
+});
