@@ -35,8 +35,8 @@ interface GroupTableBodyProps extends PropsWithParentIsReadOnlyAttribute {
   visibleItemLabels: string[];
   calculatedColumnWidths: { width: string; isFixed: boolean }[];
   showExtraGTableInteractions: boolean;
-  onRowChange: (newQrRow: QuestionnaireResponseItem, index: number) => void;
-  onRemoveRow: (index: number) => void;
+  onRowChange: (newQrRow: QuestionnaireResponseItem, rowId: string) => void;
+  onRemoveRow: (rowId: string) => void;
   onSelectRow: (rowId: string) => void;
   onReorderRows: (newTableRows: GroupTableRowModel[]) => void;
 }
@@ -89,8 +89,9 @@ function GroupTableBody(props: GroupTableBodyProps) {
             {tableRows.map(({ id, qrItem: nullableQrItem }, index) => {
               const itemIsSelected = selectedIdSet.has(id);
               const answeredQrItem = createEmptyQrItem(tableQItem, undefined);
-              if (nullableQrItem) {
-                answeredQrItem.item = nullableQrItem.item;
+              if (nullableQrItem?.item) {
+                // A copy - GroupTableRowCells updates its items in place, and the row is the store's
+                answeredQrItem.item = [...nullableQrItem.item];
               }
 
               return (

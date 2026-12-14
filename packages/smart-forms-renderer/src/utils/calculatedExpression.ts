@@ -76,6 +76,38 @@ function getCalculatedAnswerValue(
   return Array.isArray(value) && !repeats ? (value[0] ?? null) : value;
 }
 
+/**
+ * Whether an item's calculated value (its `from: 'item'` expression) changed between the previous
+ * and the current calculated expressions - the rule for when a calculated value is written.
+ *
+ * - A value that has not been evaluated yet (undefined) has not changed.
+ * - A value with no previous expression has changed.
+ * - For a non-repeating item only the first value of a collection counts, so discarded members
+ *   don't overwrite an edited answer when the value it shows has not changed.
+ */
+function hasCalculatedValueChanged(
+  previousCalcExpressions: CalculatedExpression[] | undefined,
+  currentCalcExpressions: CalculatedExpression[] | undefined,
+  repeats: boolean | undefined
+): boolean {
+  const current = currentCalcExpressions?.find((calcExpression) => calcExpression.from === 'item');
+  if (!current || current.value === undefined) {
+    return false;
+  }
+
+  const previous = previousCalcExpressions?.find(
+    (calcExpression) => calcExpression.from === 'item'
+  );
+  if (!previous) {
+    return true;
+  }
+
+  return !deepEqual(
+    getCalculatedAnswerValue(current.value, repeats),
+    getCalculatedAnswerValue(previous.value, repeats)
+  );
+}
+
 export async function evaluateInitialCalculatedExpressions(
   params: EvaluateInitialCalculatedExpressionsParams
 ): Promise<{
@@ -310,31 +342,11 @@ export async function applyCalculatedExpressionValuesToResponse(
   for (const [linkId, calculatedExpressionWithValue] of Object.entries(
     calculatedExpressionsWithValues
   )) {
-    const calcExpressionFromItem = calculatedExpressionWithValue.find(
-      (calcExpression) => calcExpression.from === 'item'
-    );
-    const existingCalcExpressionFromItem = previousCalculatedExpressions[linkId]?.find(
-      (calcExpression) => calcExpression.from === 'item'
-    );
-
-    // No calculated expression from item, skip this linkId
-    if (!calcExpressionFromItem) {
-      continue;
-    }
-
-    // Calculated expression not present previously, so include it
-    if (!existingCalcExpressionFromItem) {
-      diffCalculatedExpressions[linkId] = calculatedExpressionWithValue;
-      continue;
-    }
-
-    // Discarded members must not overwrite an edited non-repeating answer when
-    // its effective calculated value has not changed.
-    const repeats = questionnaireItemMap[linkId]?.repeats;
     if (
-      !deepEqual(
-        getCalculatedAnswerValue(calcExpressionFromItem.value, repeats),
-        getCalculatedAnswerValue(existingCalcExpressionFromItem.value, repeats)
+      hasCalculatedValueChanged(
+        previousCalculatedExpressions[linkId],
+        calculatedExpressionWithValue,
+        questionnaireItemMap[linkId]?.repeats
       )
     ) {
       diffCalculatedExpressions[linkId] = calculatedExpressionWithValue;
@@ -1073,6 +1085,75 @@ export async function applyCalculatedExpressionValuesToNewInstances(
   }
 
   return { isUpdated: true, updatedResponse, updatedCalculatedExpressions };
+}
+
+/**
+ * The linkIds of the calculated items in an instance of the given repeat group whose calculated
+ * value changed between the previous and the current calculated expressions, by the same rule the
+ * engine uses (see `hasCalculatedValueChanged()`).
+ *
+ * For a component that keeps instances outside the QuestionnaireResponse (unselected gtable rows),
+ * which the calculation engine never writes into - see `applyCalculatedValuesToInstance()`.
+ */
+export function getChangedInstanceCalculatedLinkIds(
+  repeatGroupQItem: QuestionnaireItem,
+  previousCalculatedExpressions: Record<string, CalculatedExpression[]>,
+  currentCalculatedExpressions: Record<string, CalculatedExpression[]>
+): string[] {
+  const descendantQItems = new Map<string, QuestionnaireItem>();
+  function collect(qItems: QuestionnaireItem[]) {
+    for (const qItem of qItems) {
+      descendantQItems.set(qItem.linkId, qItem);
+      collect(qItem.item ?? []);
+    }
+  }
+  collect(repeatGroupQItem.item ?? []);
+
+  return getInstanceCalculatedLinkIds(repeatGroupQItem).filter((linkId) =>
+    hasCalculatedValueChanged(
+      previousCalculatedExpressions[linkId],
+      currentCalculatedExpressions[linkId],
+      descendantQItems.get(linkId)?.repeats
+    )
+  );
+}
+
+/**
+ * Write the current values of the given calculated items into an instance of a repeat group that is
+ * kept outside the QuestionnaireResponse (e.g. an unselected gtable row), the same way the
+ * calculation engine writes them into the instances in the response. Values that need a terminology
+ * server (quantities with UCUM unit strings) are not written.
+ *
+ * The instance is not mutated. Returns null if the instance is left with no items or answers, same
+ * as the engine drops such instances.
+ */
+export function applyCalculatedValuesToInstance(
+  repeatGroupQItem: QuestionnaireItem,
+  instance: QuestionnaireResponseItem,
+  calculatedExpressions: Record<string, CalculatedExpression[]>,
+  linkIds: string[]
+): QuestionnaireResponseItem | null {
+  const calcExpressionsToApply = Object.fromEntries(
+    linkIds.flatMap((linkId) =>
+      calculatedExpressions[linkId] ? [[linkId, calculatedExpressions[linkId]]] : []
+    )
+  );
+
+  // applyCalculatedExpressionValuesRecursive updates the instance's items in place
+  const updatedInstance = applyCalculatedExpressionValuesRecursive(
+    repeatGroupQItem,
+    structuredClone(instance),
+    calcExpressionsToApply
+  );
+  if (
+    !updatedInstance ||
+    Array.isArray(updatedInstance) ||
+    !qrItemHasItemsOrAnswer(updatedInstance)
+  ) {
+    return null;
+  }
+
+  return { ...updatedInstance, ...(instance.id && { id: instance.id }) };
 }
 
 /**
