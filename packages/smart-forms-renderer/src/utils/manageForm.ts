@@ -90,6 +90,10 @@ let latestBuild: { promise: Promise<boolean>; signal: AbortSignal } | null = nul
 // True from when a buildForm() call starts writing to the stores until a call completes or fails
 let isBuildInProgress = false;
 
+// The questionnaire store's itemMap when the first of a run of overlapping calls started,
+// kept across replacements so that a failing call can tell whether any of them published a questionnaire
+let itemMapBeforeBuild: Record<string, unknown> | null = null;
+
 /**
  * Build the form with an initial Questionnaire and an optional filled QuestionnaireResponse.
  * If a QuestionnaireResponse is not provided, an empty QuestionnaireResponse is set as the initial QuestionnaireResponse.
@@ -105,9 +109,13 @@ let isBuildInProgress = false;
  * The most recent call wins. If `buildForm()` is called again before an earlier call finishes,
  * the earlier call stops writing to the stores and resolves to `false` without building its form.
  * Form updates queued or in progress when `buildForm()` is called, or made on the previous form while it builds, are discarded.
+ * The new form starts with an empty change history.
  * If this call fails after it published its questionnaire but before its response, or while an earlier call
- * it replaced was unfinished, the form is destroyed rather than left half-built.
- * Otherwise, the form in the stores is kept: the last built form, or this call's form if only its first expression run failed.
+ * it replaced was unfinished and any of the overlapping calls had published its questionnaire,
+ * the form is destroyed rather than left half-built.
+ * Otherwise, the form in the stores is kept: the last built form with its unsaved answers,
+ * or this call's form if only its first expression run failed.
+ * Keeping the form does not roll back the renderer config or the terminology server URL that the failed call already set.
  *
  * @param params - {@link BuildFormParams} containing the configuration for building the form
  * @returns `true` if the form was built, `false` if a newer `buildForm()` call replaced this one
@@ -171,8 +179,11 @@ async function buildFormUntilReplaced(
 
   const replacesUnfinishedBuild = isBuildInProgress;
   isBuildInProgress = true;
-  // The store's state is replaced before subscribers are notified, so a new itemMap shows the questionnaire was published
-  const previousItemMap = questionnaireStore.getState().itemMap;
+  // The store's state is replaced before subscribers are notified, so a new itemMap shows a questionnaire was published.
+  // A call that replaces an unfinished one keeps the itemMap recorded when the first overlapping call started
+  if (!replacesUnfinishedBuild) {
+    itemMapBeforeBuild = questionnaireStore.getState().itemMap;
+  }
   let isResponseBuilt = false;
 
   try {
@@ -274,10 +285,11 @@ async function buildFormUntilReplaced(
     }
     isBuildInProgress = false;
 
-    // Destroy a form that the call this one replaced left unfinished,
+    // If no overlapping call published a questionnaire, the stores still hold the last built form: keep it.
+    // Otherwise destroy a form that the call this one replaced left unfinished,
     // or this call's questionnaire if it was published without its response
-    const isQuestionnairePublished = questionnaireStore.getState().itemMap !== previousItemMap;
-    if (replacesUnfinishedBuild || (isQuestionnairePublished && !isResponseBuilt)) {
+    const isQuestionnairePublished = questionnaireStore.getState().itemMap !== itemMapBeforeBuild;
+    if (isQuestionnairePublished && (replacesUnfinishedBuild || !isResponseBuilt)) {
       formUpdateQueueStore.getState().resetQueue();
       destroyForm();
       // A store subscriber may have started a newer call during the cleanup

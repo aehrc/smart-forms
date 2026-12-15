@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import { renderHook } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import { useSnackbar } from 'notistack';
 import { populateQuestionnaire } from '@aehrc/sdc-populate';
 import type Client from 'fhirclient/lib/Client';
@@ -398,26 +398,30 @@ describe('usePopulate', () => {
       });
     });
 
-    it('should stop the spinner without a message when a newer build replaced this one', async () => {
-      const spinner = createSpinner(true, 'prepopulate');
+    it.each([false, true])(
+      'stops without a message for a replaced build (issues present: %s)',
+      async (withIssues) => {
+        const spinner = createSpinner(true, 'prepopulate');
+        mockPopulateQuestionnaire.mockResolvedValue({
+          populateSuccess: true,
+          populateResult: {
+            populatedResponse: mockResponse,
+            issues: withIssues
+              ? {
+                  resourceType: 'OperationOutcome',
+                  issue: [{ severity: 'warning', code: 'incomplete' }]
+                }
+              : undefined
+          }
+        });
+        mockBuildForm.mockResolvedValueOnce(false);
 
-      mockPopulateQuestionnaire.mockResolvedValue({
-        populateSuccess: true,
-        populateResult: {
-          populatedResponse: mockResponse
-        }
-      });
-      mockBuildForm.mockResolvedValueOnce(false);
-
-      renderHook(() => usePopulate(spinner, mockOnStopSpinner));
-
-      // Wait for async operations
-      await new Promise((resolve) => setTimeout(resolve, 10));
-
-      expect(mockBuildForm).toHaveBeenCalled();
-      expect(mockOnStopSpinner).toHaveBeenCalled();
-      expect(mockEnqueueSnackbar).not.toHaveBeenCalled();
-    });
+        renderHook(() => usePopulate(spinner, mockOnStopSpinner));
+        await waitFor(() => expect(mockOnStopSpinner).toHaveBeenCalledTimes(1));
+        expect(mockBuildForm).toHaveBeenCalledTimes(1);
+        expect(mockEnqueueSnackbar).not.toHaveBeenCalled();
+      }
+    );
 
     it('should handle successful population with issues (developer messages enabled)', async () => {
       const issues = {
