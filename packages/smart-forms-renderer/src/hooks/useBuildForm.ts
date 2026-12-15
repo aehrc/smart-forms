@@ -63,22 +63,17 @@ function useBuildForm(params: BuildFormParams) {
       rendererConfigOptions,
       qItemOverrideComponents,
       sdcUiOverrideComponents
-    })
-      .then(async (isBuilt) => {
-        // Replaced by a newer buildForm() call, possibly made outside this hook: wait for that build
-        if (!isBuilt) {
-          await waitForLatestBuild();
-        }
-        if (!cancelled) {
-          setIsBuilding(false);
-        }
-      })
-      .catch((e) => {
-        if (!cancelled) {
-          setIsBuilding(false);
-        }
-        console.error('buildForm(): Failed to build form', e);
-      });
+    }).catch((e) => {
+      console.error('buildForm(): Failed to build form', e);
+    });
+
+    // A newer buildForm() call, possibly made outside this hook, may replace this one before it settles:
+    // follow whichever call is the latest, not this one
+    waitForLatestBuild().then(() => {
+      if (!cancelled) {
+        setIsBuilding(false);
+      }
+    });
 
     return () => {
       cancelled = true;

@@ -105,8 +105,9 @@ let isBuildInProgress = false;
  * The most recent call wins. If `buildForm()` is called again before an earlier call finishes,
  * the earlier call stops writing to the stores and resolves to `false` without building its form.
  * Form updates queued or in progress when `buildForm()` is called, or made on the previous form while it builds, are discarded.
- * If this call fails after it published its form, or while an earlier call it replaced was unfinished,
- * the form is destroyed rather than left half-built. Otherwise, the last built form is kept.
+ * If this call fails after it published its questionnaire but before its response, or while an earlier call
+ * it replaced was unfinished, the form is destroyed rather than left half-built.
+ * Otherwise, the form in the stores is kept: the last built form, or this call's form if only its first expression run failed.
  *
  * @param params - {@link BuildFormParams} containing the configuration for building the form
  * @returns `true` if the form was built, `false` if a newer `buildForm()` call replaced this one
@@ -170,52 +171,40 @@ async function buildFormUntilReplaced(
 
   const replacesUnfinishedBuild = isBuildInProgress;
   isBuildInProgress = true;
-  let isPublished = false;
+  // The store's state is replaced before subscribers are notified, so a new itemMap shows the questionnaire was published
+  const previousItemMap = questionnaireStore.getState().itemMap;
+  let isResponseBuilt = false;
 
-  // Once a newer call has started, a failure in this call's remaining work is ignored: the call resolves to false.
-  // Otherwise, a form that this call or the call it replaced only partly built is destroyed before rethrowing.
-  const handleFailure = (error: unknown) => {
-    if (signal.aborted) {
-      return;
-    }
-    isBuildInProgress = false;
-    if (isPublished || replacesUnfinishedBuild) {
-      formUpdateQueueStore.getState().resetQueue();
-      destroyForm();
-    }
-    throw error;
-  };
+  try {
+    // A store subscriber may start a newer buildForm() call during any store write,
+    // so the signal is checked after each one
 
-  // A store subscriber may start a newer buildForm() call during any store write,
-  // so the signal is checked after each one
-
-  // Updates queued or in progress belong to the previous form
-  formUpdateQueueStore.getState().resetQueue();
-  if (signal.aborted) {
-    return false;
-  }
-
-  // Destroy previous questionnaire and questionnaireResponse state before building a new one
-  if (rendererConfigOptions) {
-    rendererConfigStore.getState().setRendererConfig(rendererConfigOptions);
+    // Updates queued or in progress belong to the previous form
+    formUpdateQueueStore.getState().resetQueue();
     if (signal.aborted) {
       return false;
     }
-  }
 
-  // Reset terminology server
-  if (terminologyServerUrl) {
-    terminologyServerStore.getState().setUrl(terminologyServerUrl);
-  } else {
-    terminologyServerStore.getState().resetUrl();
-  }
-  if (signal.aborted) {
-    return false;
-  }
+    // Destroy previous questionnaire and questionnaireResponse state before building a new one
+    if (rendererConfigOptions) {
+      rendererConfigStore.getState().setRendererConfig(rendererConfigOptions);
+      if (signal.aborted) {
+        return false;
+      }
+    }
 
-  // QR is set to undefined here to prevent it from being initialised twice. This is defined like that for backward compatibility purposes.
-  // Warning: setting the QR here breaks pre-pop. For initialisation logic, do it in questionnaireStore.getState().updateExpressions() with isInitialUpdate=true.
-  try {
+    // Reset terminology server
+    if (terminologyServerUrl) {
+      terminologyServerStore.getState().setUrl(terminologyServerUrl);
+    } else {
+      terminologyServerStore.getState().resetUrl();
+    }
+    if (signal.aborted) {
+      return false;
+    }
+
+    // QR is set to undefined here to prevent it from being initialised twice. This is defined like that for backward compatibility purposes.
+    // Warning: setting the QR here breaks pre-pop. For initialisation logic, do it in questionnaireStore.getState().updateExpressions() with isInitialUpdate=true.
     await questionnaireStore
       .getState()
       .buildSourceQuestionnaire(
@@ -228,63 +217,76 @@ async function buildFormUntilReplaced(
         sdcUiOverrideComponents,
         signal
       );
-  } catch (error) {
-    handleFailure(error);
-  }
-  if (signal.aborted) {
-    return false;
-  }
-  isPublished = true;
+    if (signal.aborted) {
+      return false;
+    }
 
-  // Updates made on the previous form while this build was waiting would overwrite the new form
-  formUpdateQueueStore.getState().resetQueue();
-  if (signal.aborted) {
-    return false;
-  }
+    // Updates made on the previous form while this build was waiting would overwrite the new form
+    formUpdateQueueStore.getState().resetQueue();
+    if (signal.aborted) {
+      return false;
+    }
 
-  // Initialise an empty questionnaireResponse from a given questionnaire
-  // Optionally takes in an existing questionnaireResponse to be initialised
-  const initialisedQuestionnaireResponse = initialiseQuestionnaireResponse(
-    questionnaire,
-    questionnaireResponse
-  );
+    // Initialise an empty questionnaireResponse from a given questionnaire
+    // Optionally takes in an existing questionnaireResponse to be initialised
+    const initialisedQuestionnaireResponse = initialiseQuestionnaireResponse(
+      questionnaire,
+      questionnaireResponse
+    );
 
-  // Set initialised QuestionnaireResponse as the source response in the store
-  questionnaireResponseStore.getState().buildSourceResponse(initialisedQuestionnaireResponse);
-  if (signal.aborted) {
-    return false;
-  }
+    // Set initialised QuestionnaireResponse as the source response in the store
+    questionnaireResponseStore.getState().buildSourceResponse(initialisedQuestionnaireResponse);
+    if (signal.aborted) {
+      return false;
+    }
+    isResponseBuilt = true;
 
-  // Process expressions asynchronously
-  try {
+    // Process expressions asynchronously
     await questionnaireStore
       .getState()
       .updateExpressions(initialisedQuestionnaireResponse, true, signal);
+    if (signal.aborted) {
+      return false;
+    }
+
+    // Reset tabs and pages to the first tab/page if needed
+    // If anyone requests for an option to preserve navigation state in the future, we can add a parameter for it
+    const { currentTabIndex, currentPageIndex } = questionnaireStore.getState();
+    if (currentTabIndex !== 0) {
+      questionnaireStore.getState().resetToFirstVisibleTab();
+      if (signal.aborted) {
+        return false;
+      }
+    }
+    if (currentPageIndex !== 0) {
+      questionnaireStore.getState().resetToFirstVisiblePage();
+      if (signal.aborted) {
+        return false;
+      }
+    }
+
+    isBuildInProgress = false;
+    return true;
   } catch (error) {
-    handleFailure(error);
-  }
-  if (signal.aborted) {
-    return false;
-  }
-
-  // Reset tabs and pages to the first tab/page if needed
-  // If anyone requests for an option to preserve navigation state in the future, we can add a parameter for it
-  const { currentTabIndex, currentPageIndex } = questionnaireStore.getState();
-  if (currentTabIndex !== 0) {
-    questionnaireStore.getState().resetToFirstVisibleTab();
+    // Once a newer call has started, a failure in this call's remaining work is ignored: the call resolves to false
     if (signal.aborted) {
       return false;
     }
-  }
-  if (currentPageIndex !== 0) {
-    questionnaireStore.getState().resetToFirstVisiblePage();
-    if (signal.aborted) {
-      return false;
-    }
-  }
+    isBuildInProgress = false;
 
-  isBuildInProgress = false;
-  return true;
+    // Destroy a form that the call this one replaced left unfinished,
+    // or this call's questionnaire if it was published without its response
+    const isQuestionnairePublished = questionnaireStore.getState().itemMap !== previousItemMap;
+    if (replacesUnfinishedBuild || (isQuestionnairePublished && !isResponseBuilt)) {
+      formUpdateQueueStore.getState().resetQueue();
+      destroyForm();
+      // A store subscriber may have started a newer call during the cleanup
+      if (signal.aborted) {
+        return false;
+      }
+    }
+    throw error;
+  }
 }
 
 /**

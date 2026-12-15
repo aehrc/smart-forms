@@ -718,3 +718,150 @@ describe('buildForm called by a store subscriber, or failing after it replaced a
     }
   );
 });
+
+describe('buildForm failing in a synchronous step, or replaced during its cleanup', () => {
+  const mockedProcessCalculatedExpressions = jest.mocked(processCalculatedExpressions);
+  const originalBuildSourceQuestionnaire = questionnaireStore.getState().buildSourceQuestionnaire;
+  const configBefore = rendererConfigStore.getState();
+  const error = new Error('build failed');
+
+  function stringQuestionnaire(id: string, regex?: string): Questionnaire {
+    return {
+      resourceType: 'Questionnaire',
+      id,
+      status: 'draft',
+      item: [
+        {
+          linkId: 's',
+          text: 'S',
+          type: 'string',
+          ...(regex && {
+            extension: [
+              { url: 'http://hl7.org/fhir/StructureDefinition/regex', valueString: regex }
+            ]
+          })
+        }
+      ]
+    };
+  }
+
+  // Validating this answer throws a SyntaxError while the response is built
+  const invalidRegexForm = {
+    questionnaire: stringQuestionnaire('b-q', '['),
+    questionnaireResponse: {
+      ...response('b-qr'),
+      item: [{ linkId: 's', answer: [{ valueString: 'abc' }] }]
+    }
+  };
+
+  function formIds() {
+    return [
+      questionnaireStore.getState().sourceQuestionnaire.id,
+      questionnaireResponseStore.getState().sourceResponse.id,
+      questionnaireResponseStore.getState().updatableResponse.id
+    ];
+  }
+
+  beforeEach(async () => {
+    await buildForm({
+      questionnaire: stringQuestionnaire('built-q'),
+      questionnaireResponse: response('built-qr')
+    });
+  });
+
+  afterEach(() => {
+    questionnaireStore.setState({ buildSourceQuestionnaire: originalBuildSourceQuestionnaire });
+    rendererConfigStore.setState(configBefore, true);
+  });
+
+  test('a call that fails in a store subscriber does not make a later failed call destroy the last built form', async () => {
+    const unsubscribe = rendererConfigStore.subscribe(() => {
+      unsubscribe();
+      throw error;
+    });
+    try {
+      await expect(
+        buildForm({
+          questionnaire: stringQuestionnaire('a-q'),
+          rendererConfigOptions: { hideQuestionnaireTitle: true }
+        })
+      ).rejects.toBe(error);
+    } finally {
+      unsubscribe();
+    }
+    expect(formIds()).toEqual(['built-q', 'built-qr', 'built-qr']);
+
+    questionnaireStore.setState({ buildSourceQuestionnaire: () => Promise.reject(error) });
+    await expect(buildForm({ questionnaire: stringQuestionnaire('b-q') })).rejects.toBe(error);
+    expect(formIds()).toEqual(['built-q', 'built-qr', 'built-qr']);
+  });
+
+  test('a call whose response fails validation after its questionnaire is published leaves no half-built form', async () => {
+    await expect(buildForm(invalidRegexForm)).rejects.toThrow(SyntaxError);
+    expect(formIds()).toEqual([undefined, undefined, undefined]);
+  });
+
+  test('a call whose questionnaire subscriber throws leaves no half-built form', async () => {
+    const unsubscribe = questionnaireStore.subscribe((state) => {
+      if (state.sourceQuestionnaire.id === 'b-q') {
+        unsubscribe();
+        throw error;
+      }
+    });
+    try {
+      await expect(
+        buildForm({
+          questionnaire: stringQuestionnaire('b-q'),
+          questionnaireResponse: response('b-qr')
+        })
+      ).rejects.toBe(error);
+    } finally {
+      unsubscribe();
+    }
+    expect(formIds()).toEqual([undefined, undefined, undefined]);
+  });
+
+  test('a call that fails in its first expression run, replacing no other call, keeps its form', async () => {
+    mockedProcessCalculatedExpressions.mockRejectedValueOnce(error);
+    await expect(
+      buildForm({
+        questionnaire: stringQuestionnaire('b-q'),
+        questionnaireResponse: response('b-qr')
+      })
+    ).rejects.toBe(error);
+    expect(formIds()).toEqual(['b-q', 'b-qr', 'b-qr']);
+  });
+
+  test('a failed call resolves to false if destroying its form starts a newer call', async () => {
+    let newerPromise!: Promise<boolean>;
+    const unsubscribe = questionnaireStore.subscribe((state, previous) => {
+      if (previous.sourceQuestionnaire.id === 'b-q' && !state.sourceQuestionnaire.id) {
+        unsubscribe();
+        newerPromise = buildForm({
+          questionnaire: stringQuestionnaire('c-q'),
+          questionnaireResponse: response('c-qr')
+        });
+      }
+    });
+    try {
+      await expect(buildForm(invalidRegexForm)).resolves.toBe(false);
+      await expect(newerPromise).resolves.toBe(true);
+    } finally {
+      unsubscribe();
+    }
+    expect(formIds()).toEqual(['c-q', 'c-qr', 'c-qr']);
+  });
+
+  test.each(hookCases)(
+    '%s stops building once a call made elsewhere finishes, while its own build is still waiting',
+    async (_, useHook) => {
+      const { result } = renderHook(() => useHook(staleQ));
+      await waitFor(() => expect(requestedKeys).toContain('vs-stale'));
+
+      await act(async () => {
+        await expect(buildForm({ questionnaire: freshQ })).resolves.toBe(true);
+      });
+      await waitFor(() => expect(result.current).toBe(false));
+    }
+  );
+});
