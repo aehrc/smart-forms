@@ -15,10 +15,21 @@
  * limitations under the License.
  */
 
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { deepEqual } from 'fast-equals';
 import { buildForm } from '../utils';
 import { waitForLatestBuild } from '../utils/manageForm';
 import type { BuildFormParams } from '../utils/manageForm';
+
+// Returns the previous value while the new one is deep-equal to it, so that an inline object
+// recreated on every render does not start a new build
+function useDeepEqualValue<T>(value: T): T {
+  const ref = useRef(value);
+  if (!deepEqual(ref.current, value)) {
+    ref.current = value;
+  }
+  return ref.current;
+}
 
 /**
  * React hook wrapping around {@link buildForm} to build a form from a Questionnaire and an optional filled QuestionnaireResponse.
@@ -38,22 +49,20 @@ import type { BuildFormParams } from '../utils/manageForm';
  * @author Sean Fong
  */
 function useBuildForm(params: BuildFormParams) {
-  const {
-    questionnaire,
-    questionnaireResponse,
-    readOnly,
-    terminologyServerUrl,
-    additionalContext,
-    rendererConfigOptions,
-    qItemOverrideComponents,
-    sdcUiOverrideComponents
-  } = params;
+  const { questionnaire, questionnaireResponse, readOnly, terminologyServerUrl } = params;
+
+  // Setting isBuilding re-renders the caller, which may pass these options as new but equal objects
+  const additionalContext = useDeepEqualValue(params.additionalContext);
+  const rendererConfigOptions = useDeepEqualValue(params.rendererConfigOptions);
+  const qItemOverrideComponents = useDeepEqualValue(params.qItemOverrideComponents);
+  const sdcUiOverrideComponents = useDeepEqualValue(params.sdcUiOverrideComponents);
 
   const [isBuilding, setIsBuilding] = useState(true);
 
   useLayoutEffect(() => {
     let cancelled = false;
 
+    setIsBuilding(true);
     buildForm({
       questionnaire,
       questionnaireResponse,

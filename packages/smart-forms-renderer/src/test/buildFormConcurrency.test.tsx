@@ -936,3 +936,42 @@ describe('buildForm failing before any overlapping call published its questionna
     expectNoForm();
   });
 });
+
+describe('hooks rerendered with a new questionnaire after a completed build', () => {
+  test.each(hookCases)('%s reports loading while the next build is pending', async (_, useHook) => {
+    const { result, rerender } = renderHook(({ questionnaire }) => useHook(questionnaire), {
+      initialProps: { questionnaire: freshQ }
+    });
+    const states = [result.current];
+    await waitFor(() => expect(result.current).toBe(false));
+    states.push(result.current);
+
+    rerender({ questionnaire: staleQ });
+    await waitFor(() => expect(requestedKeys).toContain('vs-stale'));
+    states.push(result.current);
+
+    await act(async () => {
+      gates['vs-stale'].resolve(expansion);
+      await waitForLatestBuild();
+    });
+    await waitFor(() => expect(result.current).toBe(false));
+    states.push(result.current);
+
+    expect(states).toEqual([true, false, true, false]);
+    expect(questionnaireStore.getState().sourceQuestionnaire.id).toBe('stale-q');
+  });
+
+  test('useBuildForm does not keep rebuilding when given an inline context object', async () => {
+    const builds = jest.spyOn(manageForm, 'buildForm');
+    const { result } = renderHook(() =>
+      useBuildForm({ questionnaire: freshQ, additionalContext: { key: 'value' } })
+    );
+    await waitFor(() => expect(result.current).toBe(false));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    expect(result.current).toBe(false);
+    expect(builds.mock.calls.length).toBeLessThanOrEqual(2);
+  });
+});
