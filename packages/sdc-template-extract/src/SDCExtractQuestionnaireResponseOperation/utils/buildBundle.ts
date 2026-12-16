@@ -319,17 +319,17 @@ function getOptionalBundleEntryRequestProperty(
   fhirPathContext: Record<string, any>,
   buildBundleWarnings: OperationOutcomeIssue[],
   optionalProperty?: string
-) {
+): string | null {
   if (optionalProperty) {
-    const result = fhirPathEvaluate({
+    const [value] = fhirPathEvaluate({
       fhirData: contextScopeResult,
       path: optionalProperty,
       envVars: fhirPathContext,
       warnings: buildBundleWarnings
     });
 
-    if (result.length > 0 && result[0] && typeof result[0].id === 'string') {
-      return result[0];
+    if (typeof value === 'string' && value !== '') {
+      return value;
     }
   }
 
