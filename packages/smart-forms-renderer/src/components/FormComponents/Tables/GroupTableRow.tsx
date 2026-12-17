@@ -49,8 +49,8 @@ interface GroupTableRowProps extends PropsWithParentIsReadOnlyAttribute, TableRo
   visibleItemLabels: string[];
   calculatedColumnWidths: { width: string; isFixed: boolean }[];
   showExtraGTableInteractions: boolean;
-  onRowChange: (newQrRow: QuestionnaireResponseItem, index: number) => void;
-  onRemoveRow: (index: number) => void;
+  onRowChange: (newQrRow: QuestionnaireResponseItem, rowId: string) => void;
+  onRemoveRow: (rowId: string) => void;
   onSelectRow: (nanoId: string) => void;
 }
 
@@ -128,14 +128,14 @@ function GroupTableRow(props: GroupTableRowProps) {
                 visibleItemLabels={visibleItemLabels}
                 calculatedColumnWidths={calculatedColumnWidths}
                 parentIsReadOnly={readOnly}
-                onQrItemChange={(newQrGroup) => onRowChange(newQrGroup, index)}
+                onQrItemChange={(newQrGroup) => onRowChange(newQrGroup, rowId)}
               />
             </RepeatGroupInstanceContext.Provider>
             <RemoveRowButton
               nullableQrItem={nullableQrItem}
               numOfRows={tableRows.length}
               readOnly={readOnly}
-              onRemoveItem={() => onRemoveRow(index)}
+              onRemoveItem={() => onRemoveRow(rowId)}
             />
           </StyledGroupTableRow>
         )}
@@ -154,7 +154,7 @@ function GroupTableRow(props: GroupTableRowProps) {
           visibleItemLabels={visibleItemLabels}
           calculatedColumnWidths={calculatedColumnWidths}
           parentIsReadOnly={readOnly}
-          onQrItemChange={(newQrGroup) => onRowChange(newQrGroup, index)}
+          onQrItemChange={(newQrGroup) => onRowChange(newQrGroup, rowId)}
         />
       </RepeatGroupInstanceContext.Provider>
       <TableCell padding="checkbox" />

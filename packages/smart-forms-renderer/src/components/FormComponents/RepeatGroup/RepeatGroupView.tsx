@@ -49,9 +49,9 @@ interface RepeatGroupViewProps
   qItem: QuestionnaireItem;
   repeatGroups: RepeatGroupSingleModel[];
   groupCardElevation: number;
-  onAnswerChange: (newQrItem: QuestionnaireResponseItem, index: number) => void;
+  onAnswerChange: (newQrItem: QuestionnaireResponseItem, id: string) => void;
   onAddItem: () => void;
-  onRemoveItem: (index: number) => void;
+  onRemoveItem: (id: string) => void;
 }
 
 /**
@@ -111,8 +111,9 @@ function RepeatGroupView(props: RepeatGroupViewProps) {
           <TransitionGroup>
             {repeatGroups.map(({ id, qrItem: nullableQrItem }, index) => {
               const answeredQrItem = createEmptyQrItem(qItem, undefined);
-              if (nullableQrItem) {
-                answeredQrItem.item = nullableQrItem.item;
+              if (nullableQrItem?.item) {
+                // A copy - GroupItem updates its items in place, and the instance is the store's
+                answeredQrItem.item = [...nullableQrItem.item];
               }
 
               return (
@@ -126,8 +127,8 @@ function RepeatGroupView(props: RepeatGroupViewProps) {
                     numOfRepeatGroups={repeatGroups.length}
                     groupCardElevation={groupCardElevation}
                     parentIsReadOnly={parentIsReadOnly}
-                    onRemoveItem={() => onRemoveItem(index)}
-                    onQrItemChange={(newQrItem) => onAnswerChange(newQrItem, index)}
+                    onRemoveItem={() => onRemoveItem(id)}
+                    onQrItemChange={(newQrItem) => onAnswerChange(newQrItem, id)}
                   />
                 </Collapse>
               );
@@ -163,8 +164,9 @@ function RepeatGroupView(props: RepeatGroupViewProps) {
         <TransitionGroup>
           {repeatGroups.map(({ id, qrItem: nullableQrItem }, index) => {
             const answeredQrItem = createEmptyQrItem(qItem, undefined);
-            if (nullableQrItem) {
-              answeredQrItem.item = nullableQrItem.item;
+            if (nullableQrItem?.item) {
+              // A copy - GroupItem updates its items in place, and the instance is the store's
+              answeredQrItem.item = [...nullableQrItem.item];
             }
 
             return (
@@ -178,8 +180,8 @@ function RepeatGroupView(props: RepeatGroupViewProps) {
                   numOfRepeatGroups={repeatGroups.length}
                   groupCardElevation={groupCardElevation}
                   parentIsReadOnly={parentIsReadOnly}
-                  onRemoveItem={() => onRemoveItem(index)}
-                  onQrItemChange={(newQrItem) => onAnswerChange(newQrItem, index)}
+                  onRemoveItem={() => onRemoveItem(id)}
+                  onQrItemChange={(newQrItem) => onAnswerChange(newQrItem, id)}
                 />
                 {index < repeatGroups.length - 1 ? (
                   <Divider sx={{ mt: 1, mb: 1.5, opacity: 0.6 }} />

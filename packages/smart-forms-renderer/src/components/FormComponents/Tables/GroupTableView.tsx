@@ -60,8 +60,8 @@ interface GroupTableViewProps
   visibleItemLabels: string[];
   calculatedColumnWidths: { width: string; isFixed: boolean }[];
   onAddRow: () => void;
-  onRowChange: (newQrRow: QuestionnaireResponseItem, index: number) => void;
-  onRemoveRow: (index: number) => void;
+  onRowChange: (newQrRow: QuestionnaireResponseItem, rowId: string) => void;
+  onRemoveRow: (rowId: string) => void;
   onSelectRow: (rowId: string) => void;
   onSelectAll: () => void;
   onReorderRows: (newTableRows: GroupTableRowModel[]) => void;
