@@ -151,9 +151,9 @@ is `workspace` (pack the renderer, sdc-populate and sdc-template-extract) or `re
 packages you pack first, then run e.g.
 `node packages/questionnaire-test-toolkit/consumer-test/run.mjs --toolkit workspace --deps registry`.
 In `registry` mode every `@aehrc` package must resolve from `https://registry.npmjs.org/`. The
-temporary project is deleted after a successful run and kept when a step fails. CI runs
-`workspace`/`workspace` on every push. The publish workflow runs `workspace`/`registry` before
-publishing, and the published version with `registry` after it.
+temporary project is deleted after a successful run and kept when a step fails. CI runs it only
+in the publish workflow: `workspace`/`registry` before publishing, and the published version with
+`registry` after it.
 
 **Seven helpers are not exercised by any suite in this repository.** `inputFile`, `inputTime`,
 `inputReference`, `inputUrl`, `chooseQuantityOption`, `inputOpenChoiceOtherText` and
