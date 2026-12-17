@@ -407,4 +407,79 @@ describe('questionnaireResponseStore', () => {
       unsubscribe();
     });
   });
+
+  describe('repeat instance ids', () => {
+    const repeatQuestionnaire: Questionnaire = {
+      resourceType: 'Questionnaire',
+      status: 'active',
+      item: [
+        {
+          linkId: 'repeat-group',
+          type: 'group',
+          repeats: true,
+          item: [{ linkId: 'note', type: 'string' }]
+        }
+      ]
+    };
+
+    const responseWithoutIds: QuestionnaireResponse = {
+      resourceType: 'QuestionnaireResponse',
+      status: 'in-progress',
+      item: [
+        { linkId: 'repeat-group', item: [{ linkId: 'note', answer: [{ valueString: 'n1' }] }] }
+      ]
+    };
+
+    beforeEach(() => {
+      questionnaireStore.setState({ sourceQuestionnaire: repeatQuestionnaire });
+    });
+
+    it.each([
+      [
+        'buildSourceResponse',
+        (r: QuestionnaireResponse) => questionnaireResponseStore.getState().buildSourceResponse(r)
+      ],
+      [
+        'updateResponse',
+        (r: QuestionnaireResponse) => questionnaireResponseStore.getState().updateResponse(r, false)
+      ],
+      [
+        'setUpdatableResponseAsSaved',
+        (r: QuestionnaireResponse) =>
+          questionnaireResponseStore.getState().setUpdatableResponseAsSaved(r)
+      ],
+      [
+        'setUpdatableResponseAsEmpty',
+        (r: QuestionnaireResponse) =>
+          questionnaireResponseStore.getState().setUpdatableResponseAsEmpty(r)
+      ]
+    ])('%s gives repeat instances ids without changing the given response', (_, setResponse) => {
+      const input = structuredClone(responseWithoutIds);
+
+      setResponse(input);
+
+      const storedInstance = questionnaireResponseStore.getState().updatableResponse.item?.[0];
+      expect(storedInstance?.id).toEqual(expect.stringMatching(/^repeat-group-repeat-/));
+      expect(input).toEqual(responseWithoutIds);
+    });
+
+    it.each([
+      [
+        'buildSourceResponse',
+        (r: QuestionnaireResponse) => questionnaireResponseStore.getState().buildSourceResponse(r)
+      ],
+      [
+        'setUpdatableResponseAsSaved',
+        (r: QuestionnaireResponse) =>
+          questionnaireResponseStore.getState().setUpdatableResponseAsSaved(r)
+      ]
+    ])('%s keeps the source response as given, without ids', (_, setResponse) => {
+      const input = structuredClone(responseWithoutIds);
+
+      setResponse(input);
+
+      expect(questionnaireResponseStore.getState().sourceResponse).toBe(input);
+      expect(input.item?.[0].id).toBeUndefined();
+    });
+  });
 });

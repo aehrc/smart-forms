@@ -342,5 +342,75 @@ describe('removeRepeatId', () => {
       expect(result[0]).toBeDefined();
       expect(result[0].linkId).toBe('repeat-group');
     });
+
+    it('should remove internal ids from child items nested in answers', () => {
+      const qItem: QuestionnaireItem = {
+        linkId: 'parent',
+        type: 'boolean',
+        item: [
+          {
+            linkId: 'nested-rg',
+            type: 'group',
+            repeats: true,
+            item: [{ linkId: 'nested-text', type: 'string' }]
+          },
+          { linkId: 'nested-repeat-q', type: 'string', repeats: true }
+        ]
+      };
+
+      const qrItem: QuestionnaireResponseItem = {
+        linkId: 'parent',
+        answer: [
+          {
+            id: 'parent-answer-id',
+            valueBoolean: true,
+            item: [
+              {
+                id: 'nested-rg-repeat-1',
+                linkId: 'nested-rg',
+                item: [{ linkId: 'nested-text', answer: [{ valueString: 'a' }] }]
+              },
+              {
+                id: 'nested-rg-repeat-2',
+                linkId: 'nested-rg',
+                item: [{ linkId: 'nested-text', answer: [{ valueString: 'b' }] }]
+              },
+              {
+                linkId: 'nested-repeat-q',
+                answer: [
+                  { id: 'nested-repeat-q-1', valueString: 'x' },
+                  { id: 'nested-repeat-q-2', valueString: 'y' }
+                ]
+              }
+            ]
+          }
+        ]
+      };
+
+      const result = removeInternalRepeatIdsRecursive(qItem, qrItem) as QuestionnaireResponseItem;
+
+      expect(result).toEqual({
+        linkId: 'parent',
+        answer: [
+          {
+            valueBoolean: true,
+            item: [
+              {
+                linkId: 'nested-rg',
+                item: [{ linkId: 'nested-text', answer: [{ valueString: 'a' }] }]
+              },
+              {
+                linkId: 'nested-rg',
+                item: [{ linkId: 'nested-text', answer: [{ valueString: 'b' }] }]
+              },
+              {
+                linkId: 'nested-repeat-q',
+                answer: [{ valueString: 'x' }, { valueString: 'y' }]
+              }
+            ]
+          }
+        ]
+      });
+    });
   });
 });

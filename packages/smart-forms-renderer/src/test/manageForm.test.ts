@@ -188,6 +188,7 @@ describe('manageForm utils', () => {
       mockQuestionnaireStore.getState.mockReturnValue({
         buildSourceQuestionnaire: mockBuildSourceQuestionnaire,
         updateExpressions: jest.fn(),
+        sourceQuestionnaire: mockQuestionnaire,
         resetToFirstVisibleTab: jest.fn(),
         resetToFirstVisiblePage: jest.fn()
       } as any);
@@ -236,6 +237,7 @@ describe('manageForm utils', () => {
       mockQuestionnaireStore.getState.mockReturnValue({
         buildSourceQuestionnaire: mockBuildSourceQuestionnaire,
         updateExpressions: jest.fn(),
+        sourceQuestionnaire: mockQuestionnaire,
         resetToFirstVisibleTab: jest.fn(),
         resetToFirstVisiblePage: jest.fn()
       } as any);
@@ -285,6 +287,7 @@ describe('manageForm utils', () => {
       mockQuestionnaireStore.getState.mockReturnValue({
         buildSourceQuestionnaire: jest.fn(),
         updateExpressions: jest.fn(),
+        sourceQuestionnaire: mockQuestionnaire,
         resetToFirstVisibleTab: jest.fn(),
         resetToFirstVisiblePage: jest.fn()
       } as any);

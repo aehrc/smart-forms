@@ -252,10 +252,11 @@ async function buildFormUntilReplaced(
     }
     isResponseBuilt = true;
 
-    // Process expressions asynchronously
+    // Process expressions asynchronously, continuing with the store's updatable response rather than
+    // the initialised one - the store gives it repeat instance ids, which the update must keep
     await questionnaireStore
       .getState()
-      .updateExpressions(initialisedQuestionnaireResponse, true, signal);
+      .updateExpressions(questionnaireResponseStore.getState().updatableResponse, true, signal);
     if (signal.aborted) {
       return false;
     }
@@ -339,9 +340,10 @@ export function repopulateForm(params: RepopulateFormParams): void {
   // Set re-populated QuestionnaireResponse as the source response in the store
   questionnaireResponseStore.getState().buildSourceResponse(questionnaireResponse);
 
-  // Enqueue an initial form update to process expressions
+  // Enqueue an initial form update to process expressions, using the store's updatable response
+  // rather than the given one - the store gives it repeat instance ids, which the update must keep
   formUpdateQueueStore.getState().enqueueFormUpdate({
-    questionnaireResponse: questionnaireResponse
+    questionnaireResponse: questionnaireResponseStore.getState().updatableResponse
   });
 }
 
