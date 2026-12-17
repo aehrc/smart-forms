@@ -20,7 +20,7 @@ import { useLayoutEffect, useState } from 'react';
 import { buildForm } from '../utils';
 import type Client from 'fhirclient/lib/Client';
 import { useSmartConfigStore } from '../stores';
-import { initialiseFhirClient } from '../utils/manageForm';
+import { initialiseFhirClient, waitForLatestBuild } from '../utils/manageForm';
 
 /**
  * React hook to initialise a form by:
@@ -56,6 +56,8 @@ function useInitialiseForm(
   const setEncounter = useSmartConfigStore.use.setEncounter();
 
   useLayoutEffect(() => {
+    let cancelled = false;
+
     setIsBuilding(true);
     if (fhirClient) {
       setIsFhirClientReady(true);
@@ -72,9 +74,21 @@ function useInitialiseForm(
       readOnly,
       terminologyServerUrl,
       additionalContext: additionalVariables
-    }).then(() => {
-      setIsBuilding(false);
+    }).catch((e) => {
+      console.error('buildForm(): Failed to build form', e);
     });
+
+    // A newer buildForm() call, possibly made outside this hook, may replace this one before it settles:
+    // follow whichever call is the latest, not this one
+    waitForLatestBuild().then(() => {
+      if (!cancelled) {
+        setIsBuilding(false);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [
     questionnaire,
     questionnaireResponse,

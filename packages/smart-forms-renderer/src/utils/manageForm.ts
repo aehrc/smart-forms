@@ -81,6 +81,19 @@ export interface BuildFormParams {
   sdcUiOverrideComponents?: Record<string, ComponentType<SdcUiOverrideComponentProps>>;
 }
 
+// Aborted when a newer buildForm() call starts, so that only the most recent call writes to the stores
+let latestBuildController: AbortController | null = null;
+
+// The most recent buildForm() call: its promise, and its signal, aborted when a newer call replaces it
+let latestBuild: { promise: Promise<boolean>; signal: AbortSignal } | null = null;
+
+// True from when a buildForm() call starts writing to the stores until a call completes or fails
+let isBuildInProgress = false;
+
+// The questionnaire store's itemMap when the first of a run of overlapping calls started,
+// kept across replacements so that a failing call can tell whether any of them published a questionnaire
+let itemMapBeforeBuild: Record<string, unknown> | null = null;
+
 /**
  * Build the form with an initial Questionnaire and an optional filled QuestionnaireResponse.
  * If a QuestionnaireResponse is not provided, an empty QuestionnaireResponse is set as the initial QuestionnaireResponse.
@@ -93,11 +106,66 @@ export interface BuildFormParams {
  * - Overriding QuestionnaireItem rendering via `qItemOverrideComponents`
  * - Overriding SDC UI controls via `sdcUiOverrideComponents`
  *
+ * The most recent call wins. If `buildForm()` is called again before an earlier call finishes,
+ * the earlier call stops writing to the stores and resolves to `false` without building its form.
+ * Form updates queued or in progress when `buildForm()` is called, or made on the previous form while it builds, are discarded.
+ * The new form starts with an empty change history.
+ * If this call fails after it published its questionnaire but before its response, or while an earlier call
+ * it replaced was unfinished and any of the overlapping calls had published its questionnaire,
+ * the form is destroyed rather than left half-built.
+ * Otherwise, the form in the stores is kept: the last built form with its unsaved answers,
+ * or this call's form if only its first expression run failed.
+ * Keeping the form does not roll back the renderer config or the terminology server URL that the failed call already set.
+ *
  * @param params - {@link BuildFormParams} containing the configuration for building the form
+ * @returns `true` if the form was built, `false` if a newer `buildForm()` call replaced this one
  *
  * @author Sean Fong
  */
-export async function buildForm(params: BuildFormParams): Promise<void> {
+export function buildForm(params: BuildFormParams): Promise<boolean> {
+  latestBuildController?.abort();
+  const buildController = new AbortController();
+  latestBuildController = buildController;
+  const signal = buildController.signal;
+
+  const promise = buildFormUntilReplaced(params, signal);
+
+  // A store subscriber may have started a newer call while this one was writing: that call is the latest
+  if (!signal.aborted) {
+    latestBuild = { promise, signal };
+  }
+  return promise;
+}
+
+/**
+ * Resolves once the most recent `buildForm()` call has settled, following any newer calls made meanwhile.
+ * Used by the hooks, whose own build can be replaced by a `buildForm()` call made elsewhere.
+ */
+export async function waitForLatestBuild(): Promise<void> {
+  let build = latestBuild;
+  while (build) {
+    // Stop waiting for a build as soon as a newer call replaces it
+    const { promise, signal } = build;
+    await Promise.race([
+      promise.catch(() => {}),
+      new Promise<void>((resolve) => {
+        if (signal.aborted) {
+          resolve();
+        }
+        signal.addEventListener('abort', () => resolve(), { once: true });
+      })
+    ]);
+    if (build === latestBuild) {
+      return;
+    }
+    build = latestBuild;
+  }
+}
+
+async function buildFormUntilReplaced(
+  params: BuildFormParams,
+  signal: AbortSignal
+): Promise<boolean> {
   const {
     questionnaire,
     questionnaireResponse,
@@ -109,56 +177,128 @@ export async function buildForm(params: BuildFormParams): Promise<void> {
     sdcUiOverrideComponents
   } = params;
 
-  // Destroy previous questionnaire and questionnaireResponse state before building a new one
-  if (rendererConfigOptions) {
-    rendererConfigStore.getState().setRendererConfig(rendererConfigOptions);
+  const replacesUnfinishedBuild = isBuildInProgress;
+  isBuildInProgress = true;
+  // The store's state is replaced before subscribers are notified, so a new itemMap shows a questionnaire was published.
+  // A call that replaces an unfinished one keeps the itemMap recorded when the first overlapping call started
+  if (!replacesUnfinishedBuild) {
+    itemMapBeforeBuild = questionnaireStore.getState().itemMap;
   }
+  let isResponseBuilt = false;
 
-  // Reset terminology server
-  if (terminologyServerUrl) {
-    terminologyServerStore.getState().setUrl(terminologyServerUrl);
-  } else {
-    terminologyServerStore.getState().resetUrl();
-  }
+  try {
+    // A store subscriber may start a newer buildForm() call during any store write,
+    // so the signal is checked after each one
 
-  // QR is set to undefined here to prevent it from being initialised twice. This is defined like that for backward compatibility purposes.
-  // Warning: setting the QR here breaks pre-pop. For initialisation logic, do it in questionnaireStore.getState().updateExpressions() with isInitialUpdate=true.
-  await questionnaireStore
-    .getState()
-    .buildSourceQuestionnaire(
+    // Updates queued or in progress belong to the previous form
+    formUpdateQueueStore.getState().resetQueue();
+    if (signal.aborted) {
+      return false;
+    }
+
+    // Destroy previous questionnaire and questionnaireResponse state before building a new one
+    if (rendererConfigOptions) {
+      rendererConfigStore.getState().setRendererConfig(rendererConfigOptions);
+      if (signal.aborted) {
+        return false;
+      }
+    }
+
+    // Reset terminology server
+    if (terminologyServerUrl) {
+      terminologyServerStore.getState().setUrl(terminologyServerUrl);
+    } else {
+      terminologyServerStore.getState().resetUrl();
+    }
+    if (signal.aborted) {
+      return false;
+    }
+
+    // QR is set to undefined here to prevent it from being initialised twice. This is defined like that for backward compatibility purposes.
+    // Warning: setting the QR here breaks pre-pop. For initialisation logic, do it in questionnaireStore.getState().updateExpressions() with isInitialUpdate=true.
+    await questionnaireStore
+      .getState()
+      .buildSourceQuestionnaire(
+        questionnaire,
+        undefined,
+        additionalContext,
+        terminologyServerUrl,
+        readOnly,
+        qItemOverrideComponents,
+        sdcUiOverrideComponents,
+        signal
+      );
+    if (signal.aborted) {
+      return false;
+    }
+
+    // Updates made on the previous form while this build was waiting would overwrite the new form
+    formUpdateQueueStore.getState().resetQueue();
+    if (signal.aborted) {
+      return false;
+    }
+
+    // Initialise an empty questionnaireResponse from a given questionnaire
+    // Optionally takes in an existing questionnaireResponse to be initialised
+    const initialisedQuestionnaireResponse = initialiseQuestionnaireResponse(
       questionnaire,
-      undefined,
-      additionalContext,
-      terminologyServerUrl,
-      readOnly,
-      qItemOverrideComponents,
-      sdcUiOverrideComponents
+      questionnaireResponse
     );
 
-  // Initialise an empty questionnaireResponse from a given questionnaire
-  // Optionally takes in an existing questionnaireResponse to be initialised
-  const initialisedQuestionnaireResponse = initialiseQuestionnaireResponse(
-    questionnaire,
-    questionnaireResponse
-  );
+    // Set initialised QuestionnaireResponse as the source response in the store
+    questionnaireResponseStore.getState().buildSourceResponse(initialisedQuestionnaireResponse);
+    if (signal.aborted) {
+      return false;
+    }
+    isResponseBuilt = true;
 
-  // Set initialised QuestionnaireResponse as the source response in the store
-  questionnaireResponseStore.getState().buildSourceResponse(initialisedQuestionnaireResponse);
+    // Process expressions asynchronously, continuing with the store's updatable response rather than
+    // the initialised one - the store gives it repeat instance ids, which the update must keep
+    await questionnaireStore
+      .getState()
+      .updateExpressions(questionnaireResponseStore.getState().updatableResponse, true, signal);
+    if (signal.aborted) {
+      return false;
+    }
 
-  // Process expressions asynchronously, continuing with the store's updatable response rather than
-  // the initialised one - the store gives it repeat instance ids, which the update must keep
-  await questionnaireStore
-    .getState()
-    .updateExpressions(questionnaireResponseStore.getState().updatableResponse, true);
+    // Reset tabs and pages to the first tab/page if needed
+    // If anyone requests for an option to preserve navigation state in the future, we can add a parameter for it
+    const { currentTabIndex, currentPageIndex } = questionnaireStore.getState();
+    if (currentTabIndex !== 0) {
+      questionnaireStore.getState().resetToFirstVisibleTab();
+      if (signal.aborted) {
+        return false;
+      }
+    }
+    if (currentPageIndex !== 0) {
+      questionnaireStore.getState().resetToFirstVisiblePage();
+      if (signal.aborted) {
+        return false;
+      }
+    }
 
-  // Reset tabs and pages to the first tab/page if needed
-  // If anyone requests for an option to preserve navigation state in the future, we can add a parameter for it
-  const { currentTabIndex, currentPageIndex } = questionnaireStore.getState();
-  if (currentTabIndex !== 0) {
-    questionnaireStore.getState().resetToFirstVisibleTab();
-  }
-  if (currentPageIndex !== 0) {
-    questionnaireStore.getState().resetToFirstVisiblePage();
+    isBuildInProgress = false;
+    return true;
+  } catch (error) {
+    // Once a newer call has started, a failure in this call's remaining work is ignored: the call resolves to false
+    if (signal.aborted) {
+      return false;
+    }
+    isBuildInProgress = false;
+
+    // If no overlapping call published a questionnaire, the stores still hold the last built form: keep it.
+    // Otherwise destroy a form that the call this one replaced left unfinished,
+    // or this call's questionnaire if it was published without its response
+    const isQuestionnairePublished = questionnaireStore.getState().itemMap !== itemMapBeforeBuild;
+    if (isQuestionnairePublished && (replacesUnfinishedBuild || !isResponseBuilt)) {
+      formUpdateQueueStore.getState().resetQueue();
+      destroyForm();
+      // A store subscriber may have started a newer call during the cleanup
+      if (signal.aborted) {
+        return false;
+      }
+    }
+    throw error;
   }
 }
 

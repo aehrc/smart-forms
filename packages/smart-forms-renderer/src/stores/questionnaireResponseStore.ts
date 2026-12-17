@@ -52,7 +52,7 @@ function hasErrors(invalidItems: Record<string, OperationOutcome>): boolean {
  * @property requiredItemsIsHighlighted - Required items are not highlighted by default (to provide a less-jarring UX), but can be manually toggled to be highlighted
  * @property responseIsValid - Whether there are any invalid items in the response
  * @property validateQuestionnaireResponse - Used to validate the questionnaire response based on the questionnaire
- * @property buildSourceResponse - Used to build the source response when the form is first initialised
+ * @property buildSourceResponse - Used to build the source response when the form is first initialised. Clears formChangesHistory
  * @property updateResponse - Used to update the current response, initialUpdate flag is to ensure formChangesHistory is not updated during the first update after form build
  * @property setUpdatableResponseAsSaved - Used to set a saved response as the current response
  * @property setUpdatableResponseAsEmpty - Used to set an empty response as the current response
@@ -121,6 +121,7 @@ export const questionnaireResponseStore = createStore<QuestionnaireResponseStore
           sourceQuestionnaire,
           updatableResponse
         ),
+        formChangesHistory: [],
         invalidItems: initialInvalidItems,
         requiredItemsIsHighlighted: false,
         responseIsValid: Object.keys(initialInvalidItems).length === 0,

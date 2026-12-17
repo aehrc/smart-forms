@@ -64,7 +64,16 @@ export interface FormUpdateQueueStoreType {
    * - Automatically proceeds to the next task in the queue.
    */
   _startProcessing: () => void;
+
+  /**
+   * Discards all queued tasks and stops the task in progress from writing to the stores.
+   * Called by `buildForm()`, so that updates made on the previous form are not applied to the new one.
+   */
+  resetQueue: () => void;
 }
+
+// Aborted by resetQueue(), so that a task in progress stops writing to the stores
+let queueController = new AbortController();
 
 /**
  * `formUpdateQueueStore` is a Zustand store that serializes asynchronous form update logic.
@@ -94,7 +103,12 @@ export const formUpdateQueueStore = createStore<FormUpdateQueueStoreType>()((set
       return;
     }
 
+    // Read the signal before notifying subscribers: one of them may reset the queue
+    const signal = queueController.signal;
     set({ isProcessing: true });
+    if (signal.aborted) {
+      return;
+    }
 
     /* Process first task in the queue */
     const { isInitialUpdate = false } = queue[0];
@@ -108,7 +122,12 @@ export const formUpdateQueueStore = createStore<FormUpdateQueueStoreType>()((set
 
     // Perform an immediate QR update first, then process expressions asynchronously
     updateResponse(questionnaireResponse, isInitialUpdate);
-    await updateExpressions(questionnaireResponse, isInitialUpdate);
+    await updateExpressions(questionnaireResponse, isInitialUpdate, signal);
+
+    // resetQueue() was called: the queue now belongs to the new form, so leave it untouched
+    if (signal.aborted) {
+      return;
+    }
 
     /* Dequeue first task in and process next task in the queue */
     set((state) => ({
@@ -116,6 +135,12 @@ export const formUpdateQueueStore = createStore<FormUpdateQueueStoreType>()((set
       isProcessing: false
     }));
     get()._startProcessing();
+  },
+
+  resetQueue: () => {
+    queueController.abort();
+    queueController = new AbortController();
+    set({ queue: [], isProcessing: false });
   }
 }));
 

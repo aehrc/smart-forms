@@ -121,7 +121,7 @@ function usePopulate(spinner: RendererSpinner, onStopSpinner: () => void): void 
       const { populatedResponse, issues, populatedContext } = populateResult;
 
       // Re-run buildForm() with the new populatedResponse
-      await buildForm({
+      const isBuilt = await buildForm({
         questionnaire: sourceQuestionnaire,
         questionnaireResponse: populatedResponse,
         terminologyServerUrl: defaultTerminologyServerUrl,
@@ -129,6 +129,12 @@ function usePopulate(spinner: RendererSpinner, onStopSpinner: () => void): void 
       });
 
       onStopSpinner();
+
+      // A newer buildForm() call replaced this one, so the populated response is not shown
+      if (!isBuilt) {
+        return;
+      }
+
       if (issues) {
         // Only show the snackbar message if developer messages are enabled
         if (config.showDeveloperMessages ?? true) {

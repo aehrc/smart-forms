@@ -91,7 +91,7 @@ import { assignRepeatIds } from '../utils/assignRepeatIds';
  * @property sdcUiOverrideComponents - Key-value pair of React component overrides for SDC UI Controls https://hl7.org/fhir/extensions/ValueSet-questionnaire-item-control.html `Record<SDC UI code, React component>`
  * @property focusedLinkId - LinkId of the currently focused item
  * @property readOnly - Flag to set the form to read-only mode
- * @property buildSourceQuestionnaire - Used to build the source questionnaire with the provided questionnaire and optionally questionnaire response, additional variables, terminology server url and readyOnly flag
+ * @property buildSourceQuestionnaire - Used to build the source questionnaire with the provided questionnaire and optionally questionnaire response, additional variables, terminology server url and readyOnly flag. If the optional signal is aborted before the build finishes, the store is left unchanged
  * @property destroySourceQuestionnaire - Used to destroy the source questionnaire and reset all properties
  * @property switchTab - Used to switch the current tab index
  * @property switchPage - Used to switch the current page index
@@ -102,7 +102,7 @@ import { assignRepeatIds } from '../utils/assignRepeatIds';
  * @property updateEnableWhenItem - Used to update linked enableWhen items by updating a question with a new answer
  * @property mutateRepeatEnableWhenItems - Used to add or remove instances of repeating enableWhen items
  * @property toggleEnableWhenActivation - Used to toggle enableWhen checks on/off
- * @property updateExpressions - Used to update all SDC expressions based on the updated questionnaire response, initialUpdate flag is to ensure formChangesHistory is not updated during the first update after form build
+ * @property updateExpressions - Used to update all SDC expressions based on the updated questionnaire response, initialUpdate flag is to ensure formChangesHistory is not updated during the first update after form build. If the optional signal is aborted, it stops without writing further updates
  * @property addCodingToCache - Used to add a coding to the cached value set codings
  * @property onFocusLinkId - Used to set the focused linkId
  * @property setAdditionalContext - Optionally used to set additional context information for FHIRPath eval. Useful to pass pre-populated context into the renderer. If you are rebuilding the form on pre-populate, you don't need to use this. pass `additionalContext` directly into buildForm().
@@ -146,7 +146,8 @@ export interface QuestionnaireStoreType {
     terminologyServerUrl?: string,
     readOnly?: boolean,
     qItemOverrideComponents?: Record<string, ComponentType<QItemOverrideComponentProps>>,
-    sdcUiOverrideComponents?: Record<string, ComponentType<SdcUiOverrideComponentProps>>
+    sdcUiOverrideComponents?: Record<string, ComponentType<SdcUiOverrideComponentProps>>,
+    signal?: AbortSignal
   ) => Promise<void>;
   destroySourceQuestionnaire: () => void;
   switchTab: (newTabIndex: number) => void;
@@ -168,7 +169,8 @@ export interface QuestionnaireStoreType {
   toggleEnableWhenActivation: (isActivated: boolean) => void;
   updateExpressions: (
     updatedResponse: QuestionnaireResponse,
-    isInitialUpdate: boolean
+    isInitialUpdate: boolean,
+    signal?: AbortSignal
   ) => Promise<void>;
   addCodingToCache: (valueSetUrl: string, codings: Coding[]) => void;
   onFocusLinkId: (linkId: string) => void;
@@ -219,7 +221,8 @@ export const questionnaireStore = createStore<QuestionnaireStoreType>()((set, ge
     terminologyServerUrl = terminologyServerStore.getState().url,
     readOnly = false,
     qItemOverrideComponents = {},
-    sdcUiOverrideComponents = {}
+    sdcUiOverrideComponents = {},
+    signal
   ) => {
     const questionnaireModel = await createQuestionnaireModel(questionnaire, terminologyServerUrl);
 
@@ -266,6 +269,10 @@ export const questionnaireStore = createStore<QuestionnaireStoreType>()((set, ge
     );
 
     const finalFhirPathContext = { ...updatedFhirPathContext, ...additionalContext };
+
+    if (signal?.aborted) {
+      return;
+    }
 
     set({
       sourceQuestionnaire: questionnaire,
@@ -427,7 +434,11 @@ export const questionnaireStore = createStore<QuestionnaireStoreType>()((set, ge
   },
   toggleEnableWhenActivation: (isActivated: boolean) =>
     set(() => ({ enableWhenIsActivated: isActivated })),
-  updateExpressions: async (updatedResponse: QuestionnaireResponse, isInitialUpdate: boolean) => {
+  updateExpressions: async (
+    updatedResponse: QuestionnaireResponse,
+    isInitialUpdate: boolean,
+    signal?: AbortSignal
+  ) => {
     /* Expression evaluation and application workflow
     1. Evaluate calculatedExpressions to update answers in the QuestionnaireResponse.
        - This must happen first, as these answers may affect subsequent expressions.
@@ -444,6 +455,8 @@ export const questionnaireStore = createStore<QuestionnaireStoreType>()((set, ge
     4. Re-run calculatedExpressions as a final step to ensure all calculations are up-to-date, incorporating any toggled options or dynamic value set changes.
     5. Update store state based on the expressions that changed
     6. (If initial update) Initialise enableWhen items
+
+    If `signal` is aborted (a newer buildForm() has started), stop after the current await without writing to any store.
     */
 
     const {
@@ -523,6 +536,9 @@ export const questionnaireStore = createStore<QuestionnaireStoreType>()((set, ge
       itemPreferredTerminologyServers,
       defaultTerminologyServerUrl
     );
+    if (signal?.aborted) {
+      return;
+    }
 
     // Assign ids to any repeat instances the calculations created, before the response is stored,
     // so the rest of this update carries the same ids as the store
@@ -556,6 +572,9 @@ export const questionnaireStore = createStore<QuestionnaireStoreType>()((set, ge
       processedValueSets,
       defaultTerminologyServerUrl
     );
+    if (signal?.aborted) {
+      return;
+    }
 
     /* Step 3 & 4: Handle computed updates and re-run calculations if needed */
     if (Object.keys(computedQRItemUpdates).length > 0) {
@@ -577,6 +596,9 @@ export const questionnaireStore = createStore<QuestionnaireStoreType>()((set, ge
         itemPreferredTerminologyServers,
         defaultTerminologyServerUrl
       );
+      if (signal?.aborted) {
+        return;
+      }
 
       lastUpdatedResponse = assignRepeatIds(
         sourceQuestionnaire,

@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import { renderHook } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import { useSnackbar } from 'notistack';
 import { populateQuestionnaire } from '@aehrc/sdc-populate';
 import type Client from 'fhirclient/lib/Client';
@@ -86,7 +86,7 @@ jest.mock('@aehrc/smart-forms-renderer', () => ({
       url: () => mockTerminologyUrl()
     }
   },
-  buildForm: jest.fn(() => Promise.resolve())
+  buildForm: jest.fn(() => Promise.resolve(true))
 }));
 
 // Create typed mocks
@@ -397,6 +397,31 @@ describe('usePopulate', () => {
         action: expect.anything()
       });
     });
+
+    it.each([false, true])(
+      'stops without a message for a replaced build (issues present: %s)',
+      async (withIssues) => {
+        const spinner = createSpinner(true, 'prepopulate');
+        mockPopulateQuestionnaire.mockResolvedValue({
+          populateSuccess: true,
+          populateResult: {
+            populatedResponse: mockResponse,
+            issues: withIssues
+              ? {
+                  resourceType: 'OperationOutcome',
+                  issue: [{ severity: 'warning', code: 'incomplete' }]
+                }
+              : undefined
+          }
+        });
+        mockBuildForm.mockResolvedValueOnce(false);
+
+        renderHook(() => usePopulate(spinner, mockOnStopSpinner));
+        await waitFor(() => expect(mockOnStopSpinner).toHaveBeenCalledTimes(1));
+        expect(mockBuildForm).toHaveBeenCalledTimes(1);
+        expect(mockEnqueueSnackbar).not.toHaveBeenCalled();
+      }
+    );
 
     it('should handle successful population with issues (developer messages enabled)', async () => {
       const issues = {
