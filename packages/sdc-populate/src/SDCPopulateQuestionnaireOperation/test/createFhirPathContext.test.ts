@@ -225,6 +225,46 @@ describe('extractAndEvaluateFhirPathVariables', () => {
     expect(issues).toEqual([]);
   });
 
+  it.each([
+    { state: 'absent', root: {} },
+    { state: 'empty', root: { extension: [] } }
+  ])('evaluates item variables when root extensions are $state', async ({ root }) => {
+    const questionnaire: Questionnaire = {
+      resourceType: 'Questionnaire',
+      status: 'draft',
+      ...root,
+      item: [
+        {
+          linkId: 'body-weight',
+          type: 'decimal',
+          extension: [
+            {
+              url: 'http://hl7.org/fhir/StructureDefinition/variable',
+              valueExpression: {
+                name: 'weight',
+                language: 'text/fhirpath',
+                expression: '%weightObs.entry.resource.value.value'
+              }
+            }
+          ]
+        }
+      ]
+    };
+    const fhirPathContext: Record<string, unknown> = {
+      weightObs: {
+        resourceType: 'Bundle',
+        type: 'searchset',
+        entry: [{ resource: mockObservationWeight }]
+      }
+    };
+    const issues: OperationOutcomeIssue[] = [];
+
+    await extractAndEvaluateFhirPathVariables(questionnaire, fhirPathContext, issues);
+
+    expect(fhirPathContext.weight).toStrictEqual([75]);
+    expect(issues).toEqual([]);
+  });
+
   it('skips evaluation if no extensions exist', async () => {
     const questionnaire: Questionnaire = {
       resourceType: 'Questionnaire',
