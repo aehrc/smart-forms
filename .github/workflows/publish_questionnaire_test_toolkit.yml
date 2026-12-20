@@ -9,9 +9,36 @@ jobs:
     if: startsWith(github.ref_name, 'questionnaire-test-toolkit@')
     uses: ./.github/workflows/build_test_lint.yml
 
+  # Kept out of the publish job: these installs resolve third-party packages without a lockfile.
+  consumer-test-registry:
+    name: Test packed toolkit with dependencies from npm
+    needs: build-test-lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build workspace packages
+        run: |
+          npm run build -w packages/sdc-populate
+          npm run build -w packages/sdc-template-extract
+          npm run build -w packages/smart-forms-renderer
+          npm run build -w packages/questionnaire-test-toolkit
+      # Fails if the toolkit needs a dependency version that is not on npm yet.
+      - name: Test packed toolkit with dependencies from npm
+        run: node packages/questionnaire-test-toolkit/consumer-test/run.mjs --toolkit workspace --deps registry
+
   publish:
     name: Publish to npm
-    needs: build-test-lint
+    needs: [build-test-lint, consumer-test-registry]
     runs-on: ubuntu-latest
     environment: npm
     permissions:
@@ -37,3 +64,26 @@ jobs:
       - name: Publish
         run: npm publish --provenance --access public
         working-directory: packages/questionnaire-test-toolkit
+
+  consumer-test-published:
+    name: Test published toolkit from npm
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test published toolkit from npm
+        run: |
+          VERSION=$(node -p "require('./packages/questionnaire-test-toolkit/package.json').version")
+          for attempt in $(seq 1 10); do
+            npm view "@aehrc/questionnaire-test-toolkit@$VERSION" version && break
+            if [ "$attempt" -eq 10 ]; then echo "$VERSION not on npm after 10 attempts"; exit 1; fi
+            sleep 30
+          done
+          node packages/questionnaire-test-toolkit/consumer-test/run.mjs --toolkit "$VERSION" --deps registry
