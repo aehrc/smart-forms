@@ -698,13 +698,12 @@ export function replaceEvaluatedFhirPathEmbeddingsInContexts(
   // Replace fhirpath embeddings with evaluated values
   referenceContexts.forEach((referenceContext) => {
     evaluatedFhirPathEmbeddingsTuple.forEach(([embedding, value]) => {
-      // Create a regex pattern to match the variable name within curly braces
-      const pattern = new RegExp(`{{%${embedding}}}`, 'g');
-
-      // Replace occurrences of the variable name with its value
       if (referenceContext.part[1].valueReference.reference) {
-        referenceContext.part[1].valueReference.reference =
-          referenceContext.part[1].valueReference.reference.replace(pattern, value);
+        referenceContext.part[1].valueReference.reference = replaceFhirPathEmbeddingInUrl(
+          referenceContext.part[1].valueReference.reference,
+          embedding,
+          value
+        );
       }
     });
   });
@@ -721,11 +720,8 @@ export function replaceEvaluatedFhirPathEmbeddingsInContexts(
     if (batch.resourceType === 'Bundle' && batch.entry && batch.entry.length > 0) {
       for (const entry of batch.entry) {
         evaluatedFhirPathEmbeddingsTuple.forEach(([embedding, value]) => {
-          // Create a regex pattern to match the variable name within curly braces
-          const pattern = new RegExp(`{{%${embedding}}}`, 'g');
-
           if (entry.request?.url) {
-            entry.request.url = entry.request.url.replace(pattern, value);
+            entry.request.url = replaceFhirPathEmbeddingInUrl(entry.request.url, embedding, value);
           }
         });
       }
@@ -736,6 +732,36 @@ export function replaceEvaluatedFhirPathEmbeddingsInContexts(
     updatedReferenceContexts: filteredReferenceContexts,
     updatedContainedBatchContexts: containedBatchContexts
   };
+}
+
+/**
+ * Replaces every {{%embedding}} in a URL with the embedding's evaluated value.
+ * The embedding is matched as literal text, not as a regular expression, so FHIRPath such as
+ * .where(...), [0], | or a ')' in a string literal matches only itself and cannot throw.
+ * In the query string (after the first '?') the value is percent-encoded, so characters such as
+ * &, + or # stay part of the parameter value. Before the '?', e.g. a reference used as the path,
+ * the value is inserted as it is.
+ */
+export function replaceFhirPathEmbeddingInUrl(
+  url: string,
+  embedding: string,
+  value: unknown
+): string {
+  const token = `{{%${embedding}}}`;
+  if (!url.includes(token)) {
+    return url;
+  }
+
+  // replace() converted a non-string value with String(); keep that behaviour
+  const valueString = String(value);
+  const queryStart = url.indexOf('?');
+  const path = queryStart === -1 ? url : url.slice(0, queryStart);
+  const query = queryStart === -1 ? '' : url.slice(queryStart);
+
+  // split/join rather than replace(): a replacement string would expand patterns such as $&
+  return (
+    path.split(token).join(valueString) + query.split(token).join(encodeURIComponent(valueString))
+  );
 }
 
 const FHIRPATH_EMBEDDING_REGEX = /{{%(.*?)}}/g;
