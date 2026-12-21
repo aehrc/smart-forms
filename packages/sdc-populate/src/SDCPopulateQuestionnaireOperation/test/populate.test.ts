@@ -637,7 +637,7 @@ describe('populate - child items of a question nest within each answer', () => {
     ]
   };
 
-  it('nests the child items within answer[].item, and keeps group child items in item.item', async () => {
+  it('nests the child items within answer[].item, even when the question is unanswered, and keeps group child items in item.item', async () => {
     const mockContext = {
       resource: { resourceType: 'QuestionnaireResponse', status: 'in-progress' },
       rootResource: { resourceType: 'QuestionnaireResponse', status: 'in-progress' },
@@ -694,7 +694,12 @@ describe('populate - child items of a question nest within each answer', () => {
           }
         ]
       },
-      // parent-unanswered has no answer to nest its child items within, so it is left out
+      // parent-unanswered has no answer, so its child items nest within an answer without a value
+      {
+        linkId: 'parent-unanswered',
+        text: 'Unanswered parent question',
+        answer: [{ item: childAnswer('child-unanswered') }]
+      },
       {
         linkId: 'group',
         text: 'Group',

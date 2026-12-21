@@ -186,19 +186,19 @@ function removeEmptyAnswersFromItem(
 }
 
 /**
- * An answer is empty if it has no value[x] or an empty valueString.
- * Child items nested within an answer do not make it non-empty: an answer must have a value.
+ * An answer is empty if it has an empty valueString, or if it has neither a value[x] nor child items.
+ * An answer without a value but with child items is kept: R4 allows it (answer.value[x] is 0..1), and
+ * it holds the child items of an unanswered question.
+ * Child items are cleaned before this check, so an answer whose child items were all empty is removed.
  */
 function isEmptyAnswer(answer: QuestionnaireResponseItemAnswer): boolean {
-  if (!answer) {
+  if (!answer || answer.valueString === '') {
     return true;
   }
 
-  if (answer.valueString === '') {
-    return true;
-  }
-
-  return !Object.keys(answer).some((key) => key.startsWith('value'));
+  const hasValue = Object.keys(answer).some((key) => key.startsWith('value'));
+  const hasChildItems = !!answer.item && answer.item.length > 0;
+  return !hasValue && !hasChildItems;
 }
 
 /**

@@ -102,15 +102,37 @@ describe('removeEmptyAnswersFromResponse', () => {
     expect(result).toEqual([{ linkId: 'parent', answer: [{ valueString: 'first' }] }]);
   });
 
-  it('removes an answer without a value, even if it has child items', () => {
+  it('keeps an answer without a value if it has child items', () => {
     const result = cleanItems([
       {
         linkId: 'parent',
-        answer: [{ item: [{ linkId: 'child-a', answer: [{ valueString: 'orphan' }] }] }]
+        answer: [{ item: [{ linkId: 'child-a', answer: [{ valueString: 'kept' }] }] }]
+      }
+    ]);
+
+    expect(result).toEqual([
+      {
+        linkId: 'parent',
+        answer: [{ item: [{ linkId: 'child-a', answer: [{ valueString: 'kept' }] }] }]
+      }
+    ]);
+  });
+
+  it('removes an answer without a value, and its item, if all of its child items are empty', () => {
+    const result = cleanItems([
+      {
+        linkId: 'parent',
+        answer: [{ item: [{ linkId: 'child-a', answer: [{ valueString: '' }] }] }]
       }
     ]);
 
     expect(result).toEqual([]);
+  });
+
+  it('keeps an answer with a value and an empty item array', () => {
+    const result = cleanItems([{ linkId: 'parent', answer: [{ valueString: 'x', item: [] }] }]);
+
+    expect(result).toEqual([{ linkId: 'parent', answer: [{ valueString: 'x' }] }]);
   });
 
   it('removes empty answers from the child items of a group', () => {

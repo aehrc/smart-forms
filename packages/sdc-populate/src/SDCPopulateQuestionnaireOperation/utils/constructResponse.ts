@@ -386,11 +386,9 @@ function constructGroupItem(params: ConstructGroupItemParams): QuestionnaireResp
     return null;
   }
 
-  // A question's child items must nest within each of its answers (answer[].item), see
-  // QuestionnaireResponse.item comments and qrs-1 in FHIR R4. A repeating question gets a copy of
-  // the child items under each answer.
-  // If the question has no answer, there is nowhere to put its child items, so they are dropped.
-  // The renderer does not show a question's child items until the question is answered anyway.
+  // A question's child items nest within each of its answers (answer[].item). The R4 comments on
+  // QuestionnaireResponse.item say "When dealing with questions, nesting must occur within each
+  // answer". A repeating question gets a copy of the child items under each answer.
   if (populatedAnswers && populatedAnswers.length > 0) {
     return {
       linkId: qItem.linkId,
@@ -399,6 +397,17 @@ function constructGroupItem(params: ConstructGroupItemParams): QuestionnaireResp
         qrItems.length > 0
           ? populatedAnswers.map((answer) => ({ ...answer, item: structuredClone(qrItems) }))
           : populatedAnswers
+    };
+  }
+
+  // If the question has no answer but its child items were populated, keep them under an answer
+  // without a value. R4 allows this (answer.value[x] is 0..1), and it is the shape the renderer
+  // reads child items from and writes itself.
+  if (qrItems.length > 0) {
+    return {
+      linkId: qItem.linkId,
+      text: qItem.text,
+      answer: [{ item: qrItems }]
     };
   }
 
