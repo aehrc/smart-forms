@@ -922,6 +922,30 @@ describe('enableWhen utils - Phase 1', () => {
   });
 
   describe('checkItemIsEnabledRepeat', () => {
+    it('requires every condition in the same row when enableBehavior is all', () => {
+      const item: EnableWhenRepeatItemProperties = {
+        parentLinkId: 'parent',
+        enabledIndexes: [false, false, false],
+        enableBehavior: 'all',
+        linked: [
+          {
+            parentLinkId: 'parent',
+            enableWhen: { question: 'q1', operator: '=', answerBoolean: true },
+            answers: [{ valueBoolean: true }, { valueBoolean: true }, { valueBoolean: true }]
+          },
+          {
+            parentLinkId: 'parent',
+            enableWhen: { question: 'q2', operator: '=', answerBoolean: true },
+            answers: [{ valueBoolean: false }, { valueBoolean: true }]
+          }
+        ]
+      };
+
+      expect(checkItemIsEnabledRepeat(item, 0)).toBe(false);
+      expect(checkItemIsEnabledRepeat(item, 1)).toBe(true);
+      expect(checkItemIsEnabledRepeat(item, 2)).toBe(false);
+    });
+
     it('should return true when linked answer satisfies condition', () => {
       const enableWhenItem: EnableWhenRepeatItemProperties = {
         parentLinkId: 'parent',
