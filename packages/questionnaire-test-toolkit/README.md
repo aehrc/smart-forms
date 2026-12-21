@@ -40,6 +40,21 @@ never gets a second copy of React or of renderer state. `@types/fhir` is a depen
 `@types/react` a peer because both appear in the emitted declarations (`fhir/r4` for `Patient` and
 `Questionnaire`, `react/jsx-runtime` for the wrapper's return type).
 
+## Using the toolkit outside this repository
+
+A project that installs the toolkit from npm needs these three settings (`consumer-test/` uses all
+of them):
+
+- **Vitest must inline the `@aehrc` packages:** `test.server.deps.inline: [/@aehrc\//]`. Otherwise
+  Node loads the renderer itself and fails on its `@fontsource/inter` CSS import
+  (`Unknown file extension ".css"`).
+- **With `skipLibCheck: false`, add `@types/deep-diff`** (or a `declare module 'deep-diff'` shim).
+  The renderer's declarations import `deep-diff`, which ships no types.
+- **Use `"moduleResolution": "bundler"`.** Under `NodeNext`, ES modules cannot resolve `fhir/r4`
+  from `@types/fhir`, which the toolkit's declarations import.
+
+`consumer-test/` is a working example of such a project.
+
 ## Wrapper props and population
 
 `BehavioralTestWrapper` populates the questionnaire before mounting it. `patient` is required for
@@ -90,15 +105,42 @@ A failed initialisation renders a visible error (a `[data-testid="toolkit-init-e
 with the failure reason) and no Save button. This includes a failed population step, even when a
 saved response was supplied. Rejected population callbacks fail even if their error message is empty.
 
-## Dates and clocks
+## Dates, timezone and screen size
+
+Parts of a form can depend on today's date, the timezone and the screen width. Fix all three so
+a test gives the same result whenever and wherever it runs. The helpers patch globals directly,
+so they work with any test runner: install them in a `beforeEach` and restore them in the
+matching `afterEach`.
+
+```ts
+let clock: { restore: () => void };
+let screen: { set: (viewport: Viewport) => void; restore: () => void };
+beforeEach(() => {
+  assertTimeZone('Australia/Sydney');
+  clock = installClock('2026-08-17T12:00:00+10:00');
+  screen = installViewport({ width: 1280, height: 900 });
+});
+afterEach(() => {
+  screen.restore();
+  clock.restore();
+});
+```
+
+- `assertTimeZone(timeZone)` throws unless the process runs in that timezone. Set it with `TZ`
+  when starting the runner (e.g. `TZ=Australia/Sydney vitest run`); the helper only checks it.
+- `installClock(now)` starts `Date` at `now` and lets it run forward with real time. Only `Date`
+  changes, so the renderer's debounced store updates and Testing Library waits keep working.
+  FHIRPath `today()` and `now()` read the shifted clock. Don't combine it with a test runner's
+  fake `Date`.
+- `installViewport({ width, height })` sets `innerWidth`, `innerHeight` and `matchMedia`, which
+  decide whether the renderer shows tabs or accordions (`showTabbedFormAt`). `set` changes the
+  size and notifies media query listeners. A media query it can't answer throws, and it does not
+  lay out the page.
 
 `getBirthDateForAge(ageInYears)` returns the intended local calendar date for the process
-timezone. Suites should run with a fixed `TZ` (e.g. `TZ=Australia/Sydney`) and, for
-date-sensitive assertions, control the clock. Use Date-only clock control so the renderer's
-debounced store updates and Testing Library timers continue to run. Clinical age policies
-(especially leap-day handling) should use explicit DOB fixtures rather than
-`getBirthDateForAge`. Invalid target dates, such as 29 February in a non-leap year,
-roll over according to the JavaScript `Date` constructor.
+timezone and the current clock. Clinical age policies (especially leap-day handling) should use
+explicit DOB fixtures rather than `getBirthDateForAge`. Invalid target dates, such as 29 February
+in a non-leap year, roll over according to the JavaScript `Date` constructor.
 
 ## Strict population fixtures and request spies
 
@@ -110,6 +152,23 @@ or `Observation?code=8867-4&...`). Serve known queries with server-shaped search
 wrapper turns a rejected request into a visible initialisation failure even when the population
 module only warns. `requestDefinitions` remains the default adapter and the two are mutually
 exclusive; a patient is required for either.
+
+`createStrictRequests(responses)` builds such a callback from `[query, response]` pairs and
+records every request it receives:
+
+```ts
+const { fetchResourceCallback, requests } = createStrictRequests([
+  ['PractitionerRole/role-1', role],
+  ['Observation?code=8867-4&patient=patient-1', emptySearchset]
+]);
+// render <BehavioralTestWrapper ... fetchResourceCallback={fetchResourceCallback} />
+expect(requests.map((request) => request.query)).toEqual([...]);
+```
+
+A request must match a listed query exactly, apart from parameter order (`requestKey` gives the
+normalised form). Anything else, including a listed query with an extra parameter, is recorded
+with `matched: false` and rejected, so the form fails to initialise. Listing the same query twice
+throws. Responses are cloned, so population cannot change the fixtures.
 
 ## Repeat helpers
 
@@ -127,6 +186,18 @@ appears in multiple outer instances, pass the relevant outer instance as the sco
 collection match is rejected before clicking.
 
 ## Notes for maintainers
+
+**Consumer install test.** No test inside the workspace proves the published package works, since
+the toolkit and its `@aehrc` dependencies resolve through workspace links. `consumer-test/run.mjs`
+copies `consumer-test/` to a temporary directory, installs the toolkit there, then runs `tsc` and
+three Vitest tests. `--toolkit` is `workspace` (pack this package) or an exact npm version. `--deps`
+is `workspace` (pack the renderer, sdc-populate and sdc-template-extract) or `registry`. Build the
+packages you pack first, then run e.g.
+`node packages/questionnaire-test-toolkit/consumer-test/run.mjs --toolkit workspace --deps registry`.
+In `registry` mode every `@aehrc` package must resolve from `https://registry.npmjs.org/`. The
+temporary project is deleted after a successful run and kept when a step fails. CI runs it only
+in the publish workflow: `workspace`/`registry` before publishing, and the published version with
+`registry` after it.
 
 **Seven helpers are not exercised by any suite in this repository.** `inputFile`, `inputTime`,
 `inputReference`, `inputUrl`, `chooseQuantityOption`, `inputOpenChoiceOtherText` and

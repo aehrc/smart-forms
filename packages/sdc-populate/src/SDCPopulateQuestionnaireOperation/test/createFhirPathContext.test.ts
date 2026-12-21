@@ -30,6 +30,7 @@ import {
   populateReferenceContextsIntoContextMap,
   readFhirPathEmbeddingsFromStr,
   replaceEvaluatedFhirPathEmbeddingsInContexts,
+  replaceFhirPathEmbeddingInUrl,
   replaceFhirPathEmbeddings,
   responseDataIsFhirResource
 } from '../utils/createFhirPathContext';
@@ -222,6 +223,46 @@ describe('extractAndEvaluateFhirPathVariables', () => {
 
     expect(fhirPathContext.quesVar).toStrictEqual([true]);
     expect(fhirPathContext.q1Var).toStrictEqual([2]);
+    expect(issues).toEqual([]);
+  });
+
+  it.each([
+    { state: 'absent', root: {} },
+    { state: 'empty', root: { extension: [] } }
+  ])('evaluates item variables when root extensions are $state', async ({ root }) => {
+    const questionnaire: Questionnaire = {
+      resourceType: 'Questionnaire',
+      status: 'draft',
+      ...root,
+      item: [
+        {
+          linkId: 'body-weight',
+          type: 'decimal',
+          extension: [
+            {
+              url: 'http://hl7.org/fhir/StructureDefinition/variable',
+              valueExpression: {
+                name: 'weight',
+                language: 'text/fhirpath',
+                expression: '%weightObs.entry.resource.value.value'
+              }
+            }
+          ]
+        }
+      ]
+    };
+    const fhirPathContext: Record<string, unknown> = {
+      weightObs: {
+        resourceType: 'Bundle',
+        type: 'searchset',
+        entry: [{ resource: mockObservationWeight }]
+      }
+    };
+    const issues: OperationOutcomeIssue[] = [];
+
+    await extractAndEvaluateFhirPathVariables(questionnaire, fhirPathContext, issues);
+
+    expect(fhirPathContext.weight).toStrictEqual([75]);
     expect(issues).toEqual([]);
   });
 
@@ -1015,6 +1056,138 @@ describe('replaceEvaluatedFhirPathEmbeddingsInContexts', () => {
       'AllergyIntolerance?patient=patient-123',
       'Condition?patient=patient-123'
     ]);
+  });
+
+  function makeReferenceContext(name: string, reference: string): ReferenceContext {
+    return {
+      name: 'context',
+      part: [
+        { name: 'name', valueString: name },
+        { name: 'content', valueReference: { reference } }
+      ]
+    };
+  }
+
+  function makeBatchContext(urls: string[]): ResourceContext {
+    return {
+      name: 'context',
+      part: [
+        { name: 'name', valueString: 'PrePopQuery' },
+        {
+          name: 'content',
+          resource: {
+            resourceType: 'Bundle',
+            type: 'batch',
+            entry: urls.map((url) => ({ request: { method: 'GET', url } }))
+          }
+        }
+      ]
+    };
+  }
+
+  it('replaces embeddings that contain regular expression metacharacters (#2163)', () => {
+    const result = replaceEvaluatedFhirPathEmbeddingsInContexts(
+      {
+        "patient.identifier.where(system='https://example.org/mrn').value": 'MRN-0042',
+        "encounter.subject.reference.replace('Patient/', '')": 'pat-1',
+        'patient.name[0].family': 'Chen',
+        "patient.name.first().family.replace(')', '')": 'Chen'
+      },
+      [
+        makeReferenceContext(
+          'Mrn',
+          "Observation?subject:identifier=https://example.org/mrn|{{%patient.identifier.where(system='https://example.org/mrn').value}}"
+        ),
+        makeReferenceContext(
+          'Subject',
+          "Condition?subject={{%encounter.subject.reference.replace('Patient/', '')}}"
+        ),
+        makeReferenceContext('Family', 'Practitioner?name={{%patient.name[0].family}}'),
+        makeReferenceContext(
+          'Unbalanced',
+          "Observation?subject={{%patient.name.first().family.replace(')', '')}}"
+        )
+      ],
+      []
+    );
+
+    expect(
+      result.updatedReferenceContexts.map((context) => context.part[1].valueReference.reference)
+    ).toEqual([
+      'Observation?subject:identifier=https://example.org/mrn|MRN-0042',
+      'Condition?subject=pat-1',
+      'Practitioner?name=Chen',
+      'Observation?subject=Chen'
+    ]);
+  });
+
+  it('does not let an embedding with | replace part of another embedding (#2163)', () => {
+    const result = replaceEvaluatedFhirPathEmbeddingsInContexts(
+      {
+        'patient.id|%encounter.subject.reference': '',
+        'patient.id': 'pat-1'
+      },
+      [
+        makeReferenceContext(
+          'Either',
+          'Condition?patient={{%patient.id|%encounter.subject.reference}}'
+        )
+      ],
+      [makeBatchContext(['Observation?code=8302-2&patient={{%patient.id}}'])]
+    );
+
+    expect(result.updatedReferenceContexts[0].part[1].valueReference.reference).toBe(
+      'Condition?patient='
+    );
+    const bundle = result.updatedContainedBatchContexts[0].part[1].resource as Bundle;
+    expect(bundle.entry?.[0].request?.url).toBe('Observation?code=8302-2&patient=pat-1');
+  });
+});
+
+describe('replaceFhirPathEmbeddingInUrl', () => {
+  it('percent-encodes the value in the query string', () => {
+    expect(
+      replaceFhirPathEmbeddingInUrl(
+        'Organization?name={{%patient.managingOrganization.display}}',
+        'patient.managingOrganization.display',
+        'Smith & Jones Medical'
+      )
+    ).toBe('Organization?name=Smith%20%26%20Jones%20Medical');
+    expect(
+      replaceFhirPathEmbeddingInUrl(
+        'RelatedPerson?telecom={{%patient.telecom.value}}',
+        'patient.telecom.value',
+        '+61 400 000 000'
+      )
+    ).toBe('RelatedPerson?telecom=%2B61%20400%20000%20000');
+    expect(replaceFhirPathEmbeddingInUrl('Observation?note={{%a.b}}', 'a.b', 'x#y')).toBe(
+      'Observation?note=x%23y'
+    );
+  });
+
+  it('leaves the value as it is before the query string', () => {
+    expect(
+      replaceFhirPathEmbeddingInUrl(
+        '{{%encounter.subject.reference}}/$everything?since={{%encounter.subject.reference}}',
+        'encounter.subject.reference',
+        'Patient/pat-1'
+      )
+    ).toBe('Patient/pat-1/$everything?since=Patient%2Fpat-1');
+  });
+
+  it('inserts a value with $& as it is and replaces every occurrence', () => {
+    expect(
+      replaceFhirPathEmbeddingInUrl('Observation?a={{%a.b}}&b={{%a.b}}', 'a.b', 'A $& B')
+    ).toBe('Observation?a=A%20%24%26%20B&b=A%20%24%26%20B');
+    expect(replaceFhirPathEmbeddingInUrl('Patient/{{%a.b}}', 'a.b', 'A $& B')).toBe(
+      'Patient/A $& B'
+    );
+  });
+
+  it('returns the url unchanged when the embedding is not in it', () => {
+    expect(replaceFhirPathEmbeddingInUrl('Condition?patient=pat-1', 'patient.id', 'x')).toBe(
+      'Condition?patient=pat-1'
+    );
   });
 });
 

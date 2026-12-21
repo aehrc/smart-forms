@@ -36,37 +36,51 @@ export function removeInternalRepeatIdsRecursive(
   const qrItem = qrItemOrItems;
 
   // Process items with child items
-  const childQItems = qItem.item ?? [];
-  const childQrItems = qrItem?.item ?? [];
-  const updatedChildQrItems: QuestionnaireResponseItem[] = [];
-  if (childQItems.length > 0) {
-    const indexMap = mapQItemsIndex(qItem);
-    const qrItemsByIndex = getQrItemsIndex(childQItems, childQrItems, indexMap);
-
-    // Iterate child items
-    for (const [index, childQItem] of childQItems.entries()) {
-      const childQRItemOrItems = qrItemsByIndex[index];
-
-      const updatedChildQRItemOrItems = removeInternalRepeatIdsRecursive(
-        childQItem,
-        childQRItemOrItems ?? null
-      );
-
-      if (Array.isArray(updatedChildQRItemOrItems)) {
-        if (updatedChildQRItemOrItems.length > 0) {
-          updatedChildQrItems.push(...updatedChildQRItemOrItems);
-        }
-        continue;
-      }
-
-      if (updatedChildQRItemOrItems) {
-        updatedChildQrItems.push(updatedChildQRItemOrItems);
-      }
-    }
-  }
+  const updatedChildQrItems = removeInternalRepeatIdsFromChildItems(qItem, qrItem?.item ?? []);
 
   // Construct updated qrItem
   return removeInternalRepeatIdsFromItem(qItem, qrItem, updatedChildQrItems);
+}
+
+/**
+ * Remove internal repeat ids from the child items of an item - either its `item` or the `item` of one
+ * of its answers, which are both children of the same QuestionnaireItem.
+ */
+function removeInternalRepeatIdsFromChildItems(
+  qItem: QuestionnaireItem,
+  childQrItems: QuestionnaireResponseItem[]
+): QuestionnaireResponseItem[] {
+  const childQItems = qItem.item ?? [];
+  const updatedChildQrItems: QuestionnaireResponseItem[] = [];
+  if (childQItems.length === 0) {
+    return updatedChildQrItems;
+  }
+
+  const indexMap = mapQItemsIndex(qItem);
+  const qrItemsByIndex = getQrItemsIndex(childQItems, childQrItems, indexMap);
+
+  // Iterate child items
+  for (const [index, childQItem] of childQItems.entries()) {
+    const childQRItemOrItems = qrItemsByIndex[index];
+
+    const updatedChildQRItemOrItems = removeInternalRepeatIdsRecursive(
+      childQItem,
+      childQRItemOrItems ?? null
+    );
+
+    if (Array.isArray(updatedChildQRItemOrItems)) {
+      if (updatedChildQRItemOrItems.length > 0) {
+        updatedChildQrItems.push(...updatedChildQRItemOrItems);
+      }
+      continue;
+    }
+
+    if (updatedChildQRItemOrItems) {
+      updatedChildQrItems.push(updatedChildQRItemOrItems);
+    }
+  }
+
+  return updatedChildQrItems;
 }
 
 function removeInternalRepeatIdsFromRepeatGroup(
@@ -91,14 +105,16 @@ function removeInternalRepeatIdsFromItem(
     return null;
   }
 
-  // Remove internal repeatId from all answers
+  // Remove internal repeatId from all answers, and from the child items nested in them
   const updatedAnswers: QuestionnaireResponseItemAnswer[] =
     qrItem.answer
       ?.map(
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        ({ id, ...rest }) => {
+        ({ id, item, ...rest }) => {
+          const updatedAnswerItems = item ? removeInternalRepeatIdsFromChildItems(qItem, item) : [];
           return {
-            ...rest
+            ...rest,
+            ...(updatedAnswerItems.length > 0 && { item: updatedAnswerItems })
           };
         }
       )

@@ -145,8 +145,11 @@ export async function buildForm(params: BuildFormParams): Promise<void> {
   // Set initialised QuestionnaireResponse as the source response in the store
   questionnaireResponseStore.getState().buildSourceResponse(initialisedQuestionnaireResponse);
 
-  // Process expressions asynchronously
-  await questionnaireStore.getState().updateExpressions(initialisedQuestionnaireResponse, true);
+  // Process expressions asynchronously, continuing with the store's updatable response rather than
+  // the initialised one - the store gives it repeat instance ids, which the update must keep
+  await questionnaireStore
+    .getState()
+    .updateExpressions(questionnaireResponseStore.getState().updatableResponse, true);
 
   // Reset tabs and pages to the first tab/page if needed
   // If anyone requests for an option to preserve navigation state in the future, we can add a parameter for it
@@ -197,9 +200,10 @@ export function repopulateForm(params: RepopulateFormParams): void {
   // Set re-populated QuestionnaireResponse as the source response in the store
   questionnaireResponseStore.getState().buildSourceResponse(questionnaireResponse);
 
-  // Enqueue an initial form update to process expressions
+  // Enqueue an initial form update to process expressions, using the store's updatable response
+  // rather than the given one - the store gives it repeat instance ids, which the update must keep
   formUpdateQueueStore.getState().enqueueFormUpdate({
-    questionnaireResponse: questionnaireResponse
+    questionnaireResponse: questionnaireResponseStore.getState().updatableResponse
   });
 }
 

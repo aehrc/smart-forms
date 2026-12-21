@@ -5,6 +5,20 @@ import { getCombinedExpression, stripTrailingIndexFromPath } from './expressionM
 import { insertValuesToPath } from './templateInsert';
 import type { EntryPathPosition } from '../interfaces/entryPathPosition.interface';
 import { addCurrentEntryPathPosition, getStartingIndex } from './entryPathPosition';
+import { createInvalidWarningIssue } from './operationOutcome';
+
+// FHIRPath environment variable names that a context name must not replace
+const RESERVED_FHIRPATH_VARIABLES = new Set([
+  'context',
+  'resource',
+  'rootResource',
+  'ucum',
+  'sct',
+  'loinc',
+  'factory',
+  'terminologies',
+  'server'
+]);
 /**
  * Evaluates FHIRPath expressions from a value map and inserts the resulting values into the target template.
  *
@@ -31,6 +45,20 @@ export function evaluateAndInsertIntoPath(
 ) {
   const { contextPathTuple, valuePathMap } = templateExtractPath;
   const contextExpression = contextPathTuple?.[1] ?? null;
+
+  // A context name that would replace an existing variable (e.g. %resource or an extractAllocateId name) is not bound
+  let contextName = templateExtractPath.contextName;
+  if (
+    contextName &&
+    (contextName in fhirPathContext || RESERVED_FHIRPATH_VARIABLES.has(contextName))
+  ) {
+    populateIntoTemplateWarnings.push(
+      createInvalidWarningIssue(
+        `TemplateExtractContext on ${contextPathTuple?.[0]} has the name "${contextName}", which is already a FHIRPath variable. The name was not bound, so %${contextName} keeps its existing value.`
+      )
+    );
+    contextName = undefined;
+  }
 
   // Context path exists, use contextExpression to frame evaluation scope
   // Otherwise, use targetQRItemFhirPathWithIndex as the context path
@@ -60,12 +88,17 @@ export function evaluateAndInsertIntoPath(
     // Subsequent inserts for the same context result will merge into the same index
     let isNewInsert = true;
 
+    // A named context Expression makes its current result available to child value expressions as %<name>
+    const valueEnvVars = contextName
+      ? { ...fhirPathContext, [contextName]: contextResult }
+      : fhirPathContext;
+
     for (const [valuePath, valueEvaluation] of valuePathMap.entries()) {
       // Use context result to evaluate the value expression
       const valueResult = fhirPathEvaluate({
         fhirData: contextResult,
         path: valueEvaluation.valueExpression,
-        envVars: fhirPathContext,
+        envVars: valueEnvVars,
         warnings: populateIntoTemplateWarnings
       });
 

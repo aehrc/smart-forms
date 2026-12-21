@@ -5,6 +5,10 @@ This log documents changes for [@aehrc/sdc-template-extract](https://www.npmjs.c
 
 Changelog only includes changes from version 1.0.6 onwards.
 
+## sdc-template-extract [Unreleased]
+#### Fixed
+- A `templateExtractContext` given as `valueExpression` (with `language` `text/fhirpath` or omitted) is now read like one given as `valueString`. Previously it was ignored with a warning, the element was not repeated per context result, and the extension was left in the extracted resource. The `name` of a context Expression is now bound to each context result, so value expressions within the context can read it as `%<name>`. A name that is already a FHIRPath variable (such as `resource`) is not bound, and a warning is given. The warning for a missing `templateExtractValue` expression now names `TemplateExtractValue` rather than `TemplateExtractContext`. See issue [#2172](https://github.com/aehrc/smart-forms/issues/2172)
+
 ## sdc-template-extract [1.0.17] - 2026-12-03
 #### Fixed
 - Modified-only extraction (with a `comparison-source-response`) now evaluates `%resource` and `%rootResource` against the comparison response when building the comparison resources. Previously they pointed at the current response, so answers read through `%resource` always compared as unchanged and their resources were dropped from the extracted bundle. See PR [#2133](https://github.com/aehrc/smart-forms/pull/2133)

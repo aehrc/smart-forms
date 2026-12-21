@@ -60,6 +60,12 @@ export interface TemplateExtractPath {
   contextPathTuple: [string, string] | null;
 
   /**
+   * The `name` of the context, when the `templateExtractContext` is given as a named `valueExpression`.
+   * Each context result is bound to this name, so child value expressions can read it as `%<name>`.
+   */
+  contextName?: string;
+
+  /**
    * A map of <valuePath, {valueExpression, valueResult}> pairs from the `templateExtractValue` extension.
    * e.g. `<"Patient.name[0]._family.extension[0]", {valueExpression: "item.where(linkId = 'family').answer.value.first()", valueResult: [["Doe"]]}>`
    */
@@ -71,6 +77,7 @@ export interface TemplateExtractPath {
  */
 export interface TemplateExtractPathJsObject {
   contextPathTuple: [string, string] | null;
+  contextName?: string;
   valuePathMap: Record<string, TemplateExtractValueEvaluation>;
   generatedFullId?: string;
 }
