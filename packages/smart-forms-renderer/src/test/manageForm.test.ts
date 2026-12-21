@@ -214,7 +214,8 @@ describe('manageForm utils', () => {
         undefined,
         false,
         undefined,
-        undefined
+        undefined,
+        expect.any(AbortSignal)
       );
       expect(mockInitialiseQuestionnaireResponse).toHaveBeenCalledWith(
         mockQuestionnaire,
@@ -269,7 +270,8 @@ describe('manageForm utils', () => {
         terminologyServerUrl,
         true,
         qItemOverrideComponents,
-        sdcUiOverrideComponents
+        sdcUiOverrideComponents,
+        expect.any(AbortSignal)
       );
     });
 

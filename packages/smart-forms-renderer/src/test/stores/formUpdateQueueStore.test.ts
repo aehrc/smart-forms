@@ -128,7 +128,11 @@ describe('formUpdateQueueStore', () => {
 
       await waitFor(() => {
         expect(mockUpdateResponse).toHaveBeenCalledWith(task.questionnaireResponse, false);
-        expect(mockUpdateExpressions).toHaveBeenCalledWith(task.questionnaireResponse, false);
+        expect(mockUpdateExpressions).toHaveBeenCalledWith(
+          task.questionnaireResponse,
+          false,
+          expect.any(AbortSignal)
+        );
       });
     });
   });
@@ -164,7 +168,11 @@ describe('formUpdateQueueStore', () => {
 
       const storedResponse = mockUpdateResponse.mock.calls[0][0] as QuestionnaireResponse;
       expect(storedResponse.item?.[0].id).toEqual(expect.stringMatching(/^repeat-group-repeat-/));
-      expect(mockUpdateExpressions).toHaveBeenCalledWith(storedResponse, false);
+      expect(mockUpdateExpressions).toHaveBeenCalledWith(
+        storedResponse,
+        false,
+        expect.any(AbortSignal)
+      );
     });
 
     it('should not process when queue is empty', async () => {
@@ -187,7 +195,11 @@ describe('formUpdateQueueStore', () => {
 
       // Should call update functions
       expect(mockUpdateResponse).toHaveBeenCalledWith(task.questionnaireResponse, false);
-      expect(mockUpdateExpressions).toHaveBeenCalledWith(task.questionnaireResponse, false);
+      expect(mockUpdateExpressions).toHaveBeenCalledWith(
+        task.questionnaireResponse,
+        false,
+        expect.any(AbortSignal)
+      );
 
       // Should remove processed task and stop processing
       const state = formUpdateQueueStore.getState();
@@ -214,6 +226,28 @@ describe('formUpdateQueueStore', () => {
       const state = formUpdateQueueStore.getState();
       expect(state.queue).toHaveLength(0);
       expect(state.isProcessing).toBe(false);
+    });
+  });
+
+  describe('resetQueue', () => {
+    it('stops a task that is reset as soon as it starts processing', async () => {
+      const unsubscribe = formUpdateQueueStore.subscribe((state, previous) => {
+        if (state.isProcessing && !previous.isProcessing) {
+          formUpdateQueueStore.getState().resetQueue();
+        }
+      });
+
+      try {
+        formUpdateQueueStore.setState({ queue: [createMockTask('1')] });
+        await formUpdateQueueStore.getState()._startProcessing();
+      } finally {
+        unsubscribe();
+      }
+
+      expect(mockUpdateResponse).not.toHaveBeenCalled();
+      expect(mockUpdateExpressions).not.toHaveBeenCalled();
+      expect(formUpdateQueueStore.getState().queue).toEqual([]);
+      expect(formUpdateQueueStore.getState().isProcessing).toBe(false);
     });
   });
 
