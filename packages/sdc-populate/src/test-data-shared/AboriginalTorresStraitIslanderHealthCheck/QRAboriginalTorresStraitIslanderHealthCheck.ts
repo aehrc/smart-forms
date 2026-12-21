@@ -1398,119 +1398,123 @@ export const QRAboriginalTorresStraitIslanderHealthCheck: QuestionnaireResponse 
             {
               linkId: 'f8022f3f-21fe-42c0-8abd-95f24e2e37e5',
               text: 'Health priorities, actions and follow-up',
-              item: [
+              answer: [
                 {
-                  linkId: 'fe9feec6-593a-4106-8a7d-f9965a632ea2',
-                  text: 'Observation values',
                   item: [
                     {
-                      linkId: 'bac0f824-3784-400e-80f9-ad18d46bd8cb',
-                      text: 'Smoking status',
+                      linkId: 'fe9feec6-593a-4106-8a7d-f9965a632ea2',
+                      text: 'Observation values',
                       item: [
                         {
-                          linkId: '333007c7-47a9-482b-af11-e55484abf2ae',
-                          text: 'Value',
-                          answer: [
+                          linkId: 'bac0f824-3784-400e-80f9-ad18d46bd8cb',
+                          text: 'Smoking status',
+                          item: [
                             {
-                              valueCoding: {
-                                system: 'http://snomed.info/sct',
-                                code: '77176002',
-                                display: 'Current smoker'
-                              }
+                              linkId: '333007c7-47a9-482b-af11-e55484abf2ae',
+                              text: 'Value',
+                              answer: [
+                                {
+                                  valueCoding: {
+                                    system: 'http://snomed.info/sct',
+                                    code: '77176002',
+                                    display: 'Current smoker'
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              linkId: 'cvdrisk-smokingstatus-date',
+                              text: 'Date performed',
+                              answer: [
+                                {
+                                  valueDate: '2016-07-02'
+                                }
+                              ]
                             }
                           ]
                         },
                         {
-                          linkId: 'cvdrisk-smokingstatus-date',
-                          text: 'Date performed',
-                          answer: [
+                          linkId: 'fa4f73a3-7633-410c-9177-8aa43b117122',
+                          text: 'Systolic Blood Pressure',
+                          item: [
                             {
-                              valueDate: '2016-07-02'
+                              linkId: '818ce640-c8dd-457d-b607-3aaa8da38524',
+                              text: 'Value',
+                              answer: [
+                                {
+                                  valueInteger: 165
+                                }
+                              ]
+                            },
+                            {
+                              linkId: '85d8faf7-ddb0-446c-b489-28d786d6de50',
+                              text: 'Date performed',
+                              answer: [
+                                {
+                                  valueDate: '2023-09-13'
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          linkId: 'e693c7d2-be69-4f1f-b72d-7ff2ea3cd536',
+                          text: 'Total Cholesterol',
+                          item: [
+                            {
+                              linkId: '99932a93-8135-47b2-933b-fd751b34b7af',
+                              text: 'Value',
+                              answer: [
+                                {
+                                  valueDecimal: 5.9
+                                }
+                              ]
+                            },
+                            {
+                              linkId: '16cbe87b-5c8d-4385-b7d9-da3f07f63f8a',
+                              text: 'Date performed',
+                              answer: [
+                                {
+                                  valueDate: '2023-01-17'
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          linkId: '87eefaf6-010f-4b0d-9f51-2c33e46e6c69',
+                          text: 'HDL Cholesterol',
+                          item: [
+                            {
+                              linkId: 'c14b4513-1e20-461d-97f4-4631711adc65',
+                              text: 'Value',
+                              answer: [
+                                {
+                                  valueDecimal: 1.5
+                                }
+                              ]
+                            },
+                            {
+                              linkId: '6407e0a7-c416-4a75-933b-904c0dcf88ca',
+                              text: 'Date performed',
+                              answer: [
+                                {
+                                  valueDate: '2023-01-17'
+                                }
+                              ]
                             }
                           ]
                         }
                       ]
                     },
                     {
-                      linkId: 'fa4f73a3-7633-410c-9177-8aa43b117122',
-                      text: 'Systolic Blood Pressure',
-                      item: [
+                      linkId: '1c1eea28-6c82-4b7b-aaa3-8655ce70f2fd',
+                      text: 'Type 2 diabetes mellitus',
+                      answer: [
                         {
-                          linkId: '818ce640-c8dd-457d-b607-3aaa8da38524',
-                          text: 'Value',
-                          answer: [
-                            {
-                              valueInteger: 165
-                            }
-                          ]
-                        },
-                        {
-                          linkId: '85d8faf7-ddb0-446c-b489-28d786d6de50',
-                          text: 'Date performed',
-                          answer: [
-                            {
-                              valueDate: '2023-09-13'
-                            }
-                          ]
+                          valueBoolean: true
                         }
                       ]
-                    },
-                    {
-                      linkId: 'e693c7d2-be69-4f1f-b72d-7ff2ea3cd536',
-                      text: 'Total Cholesterol',
-                      item: [
-                        {
-                          linkId: '99932a93-8135-47b2-933b-fd751b34b7af',
-                          text: 'Value',
-                          answer: [
-                            {
-                              valueDecimal: 5.9
-                            }
-                          ]
-                        },
-                        {
-                          linkId: '16cbe87b-5c8d-4385-b7d9-da3f07f63f8a',
-                          text: 'Date performed',
-                          answer: [
-                            {
-                              valueDate: '2023-01-17'
-                            }
-                          ]
-                        }
-                      ]
-                    },
-                    {
-                      linkId: '87eefaf6-010f-4b0d-9f51-2c33e46e6c69',
-                      text: 'HDL Cholesterol',
-                      item: [
-                        {
-                          linkId: 'c14b4513-1e20-461d-97f4-4631711adc65',
-                          text: 'Value',
-                          answer: [
-                            {
-                              valueDecimal: 1.5
-                            }
-                          ]
-                        },
-                        {
-                          linkId: '6407e0a7-c416-4a75-933b-904c0dcf88ca',
-                          text: 'Date performed',
-                          answer: [
-                            {
-                              valueDate: '2023-01-17'
-                            }
-                          ]
-                        }
-                      ]
-                    }
-                  ]
-                },
-                {
-                  linkId: '1c1eea28-6c82-4b7b-aaa3-8655ce70f2fd',
-                  text: 'Type 2 diabetes mellitus',
-                  answer: [
-                    {
-                      valueBoolean: true
                     }
                   ]
                 }

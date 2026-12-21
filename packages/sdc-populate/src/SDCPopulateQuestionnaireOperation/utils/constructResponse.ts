@@ -373,20 +373,41 @@ function constructGroupItem(params: ConstructGroupItemParams): QuestionnaireResp
     }
   }
 
+  // Groups cannot have answers, so their child items nest directly within item.item
+  if (qItem.type === 'group') {
+    if (qrItems.length > 0) {
+      return {
+        linkId: qItem.linkId,
+        text: qItem.text,
+        item: qrItems
+      };
+    }
+
+    return null;
+  }
+
+  // A question's child items nest within each of its answers (answer[].item). The R4 comments on
+  // QuestionnaireResponse.item say "When dealing with questions, nesting must occur within each
+  // answer". A repeating question gets a copy of the child items under each answer.
+  if (populatedAnswers && populatedAnswers.length > 0) {
+    return {
+      linkId: qItem.linkId,
+      text: qItem.text,
+      answer:
+        qrItems.length > 0
+          ? populatedAnswers.map((answer) => ({ ...answer, item: structuredClone(qrItems) }))
+          : populatedAnswers
+    };
+  }
+
+  // If the question has no answer but its child items were populated, keep them under an answer
+  // without a value. R4 allows this (answer.value[x] is 0..1), and it is the shape the renderer
+  // reads child items from and writes itself.
   if (qrItems.length > 0) {
     return {
       linkId: qItem.linkId,
       text: qItem.text,
-      item: qrItems,
-      ...(populatedAnswers ? { answer: populatedAnswers } : {})
-    };
-  }
-
-  if (populatedAnswers) {
-    return {
-      linkId: qItem.linkId,
-      text: qItem.text,
-      answer: populatedAnswers
+      answer: [{ item: qrItems }]
     };
   }
 
