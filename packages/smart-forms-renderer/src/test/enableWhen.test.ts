@@ -552,8 +552,13 @@ describe('enableWhen utils - Phase 1', () => {
 
       const result = mutateRepeatEnableWhenItemInstances(items, 'parent-group', 1, 'add');
 
-      expect(result.repeatItems['repeat-item'].enabledIndexes).toHaveLength(2);
-      expect(result.repeatItems['repeat-item'].linked[0].answers).toHaveLength(2);
+      // The new instance has no answer, and the instance after it keeps its own
+      expect(result.repeatItems['repeat-item'].enabledIndexes).toEqual([true, false, false]);
+      expect(result.repeatItems['repeat-item'].linked[0].answers).toEqual([
+        { valueString: 'test' },
+        undefined,
+        { valueString: 'other' }
+      ]);
     });
 
     it('should remove instance from repeat items', () => {
@@ -588,6 +593,31 @@ describe('enableWhen utils - Phase 1', () => {
 
       expect(result.repeatItems['repeat-item'].enabledIndexes).toHaveLength(2);
       expect(result.repeatItems['repeat-item'].linked[0].answers).toHaveLength(2);
+    });
+
+    it('should remove the enabled status of an instance once when an item has several linked questions', () => {
+      const items: EnableWhenItems = {
+        singleItems: {},
+        repeatItems: {
+          'repeat-item': {
+            parentLinkId: 'parent-group',
+            enableBehavior: 'any',
+            enabledIndexes: [true, false, true],
+            linked: ['question-a', 'question-b'].map((question) => ({
+              enableWhen: { question, operator: '=', answerString: 'yes' },
+              parentLinkId: 'parent-group',
+              answers: [{ valueString: 'yes' }, { valueString: 'no' }, { valueString: 'yes' }]
+            }))
+          } as EnableWhenRepeatItemProperties
+        }
+      };
+
+      const result = mutateRepeatEnableWhenItemInstances(items, 'parent-group', 0, 'remove');
+
+      expect(result.repeatItems['repeat-item'].enabledIndexes).toEqual([false, true]);
+      for (const linkedItem of result.repeatItems['repeat-item'].linked) {
+        expect(linkedItem.answers).toEqual([{ valueString: 'no' }, { valueString: 'yes' }]);
+      }
     });
 
     it('should skip items with different parent linkId', () => {

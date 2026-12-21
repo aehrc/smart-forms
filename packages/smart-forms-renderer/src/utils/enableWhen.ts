@@ -181,6 +181,11 @@ function answerOperatorSwitcher(
   }
 }
 
+/**
+ * Keep the per-instance enableWhen state in step with the instances of a repeating group.
+ * State is stored by position, so parentRepeatGroupIndex is the position of the instance that is
+ * added (which starts without answers) or removed.
+ */
 export function mutateRepeatEnableWhenItemInstances(
   items: EnableWhenItems,
   parentRepeatGroupLinkId: string,
@@ -190,25 +195,43 @@ export function mutateRepeatEnableWhenItemInstances(
   const { repeatItems } = items;
 
   for (const linkId in repeatItems) {
-    for (const linkedItem of repeatItems[linkId].linked) {
-      if (linkedItem.parentLinkId !== parentRepeatGroupLinkId) {
-        continue;
-      }
+    const repeatItem = repeatItems[linkId];
+    const linkedItems = repeatItem.linked.filter(
+      (linkedItem) => linkedItem.parentLinkId === parentRepeatGroupLinkId
+    );
+    if (linkedItems.length === 0) {
+      continue;
+    }
 
-      if (actionType === 'add') {
-        linkedItem.answers.splice(parentRepeatGroupIndex, 0);
-        repeatItems[linkId].enabledIndexes[parentRepeatGroupIndex] = checkItemIsEnabledRepeat(
-          repeatItems[linkId],
-          parentRepeatGroupIndex
-        );
-      } else if (actionType === 'remove') {
-        linkedItem.answers.splice(parentRepeatGroupIndex, 1);
-        repeatItems[linkId].enabledIndexes.splice(parentRepeatGroupIndex, 1);
+    if (actionType === 'add') {
+      for (const linkedItem of linkedItems) {
+        insertEmptySlot(linkedItem.answers, parentRepeatGroupIndex);
       }
+      insertEmptySlot(repeatItem.enabledIndexes, parentRepeatGroupIndex);
+      repeatItem.enabledIndexes[parentRepeatGroupIndex] = checkItemIsEnabledRepeat(
+        repeatItem,
+        parentRepeatGroupIndex
+      );
+    } else if (actionType === 'remove') {
+      for (const linkedItem of linkedItems) {
+        linkedItem.answers.splice(parentRepeatGroupIndex, 1);
+      }
+      // Once per item, not once per linked question
+      repeatItem.enabledIndexes.splice(parentRepeatGroupIndex, 1);
     }
   }
 
   return items;
+}
+
+// Insert an empty slot at index, moving later entries up. The array can be shorter than index, as
+// unanswered instances may have no entry.
+function insertEmptySlot(entries: unknown[], index: number) {
+  if (index >= entries.length) {
+    return;
+  }
+
+  entries.splice(index, 0, undefined);
 }
 
 /**
