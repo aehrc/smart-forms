@@ -18,31 +18,28 @@
 import fhirpath from 'fhirpath';
 // Need to specifically import from 'index.js' to get it working with ts
 import fhirpath_r4_model from 'fhirpath/fhir-context/r4/index.js';
-import type {
-  ItemPopulationContext,
-  PopulationExpressions
-} from '../interfaces/expressions.interface';
+import type { InitialExpression, ItemPopulationContext } from '../interfaces/expressions.interface';
 import type { OperationOutcomeIssue } from 'fhir/r4';
 import { createInvalidWarningIssue } from './operationOutcome';
 import type { FetchTerminologyRequestConfig, FetchResourceRequestConfig } from '../interfaces';
 import { handleFhirPathResult } from './createFhirPathContext';
 import { TERMINOLOGY_SERVER_URL } from '../../globals';
+import type { QuestionnaireScopes } from './itemScopes';
+import { getItemScope } from './itemScopes';
 
 /**
  * Use FHIRPath.js to evaluate initialExpressions and generate its values to be populated into the questionnaireResponse.
- * Removes unsupported functions from expressions to avoid errors. Populates values for each linkId.
+ * Populates values for each linkId. Each expression is evaluated in the scope of its item.
  *
  * @author Sean Fong
  */
 export async function generateExpressionValues(
-  populationExpressions: PopulationExpressions,
-  contextMap: Record<string, any>,
+  initialExpressions: Record<string, InitialExpression>,
+  scopes: QuestionnaireScopes,
   issues: OperationOutcomeIssue[],
   fetchTerminologyRequestConfig?: FetchTerminologyRequestConfig,
   fetchResourceRequestConfig?: FetchResourceRequestConfig
-) {
-  const { initialExpressions, itemPopulationContexts } = populationExpressions;
-
+): Promise<Record<string, InitialExpression>> {
   const terminologyServerUrl = fetchTerminologyRequestConfig?.terminologyServerUrl ?? null;
   const fhirServerUrl = fetchResourceRequestConfig?.sourceServerUrl ?? null;
 
@@ -50,10 +47,11 @@ export async function generateExpressionValues(
     const initialExpression = initialExpressions[linkId];
     if (initialExpression) {
       const expression = initialExpression.expression;
+      const { context } = getItemScope(scopes, linkId);
 
       // Evaluate expression by LaunchPatient or PrePopQuery
       try {
-        const fhirPathResult = fhirpath.evaluate({}, expression, contextMap, fhirpath_r4_model, {
+        const fhirPathResult = fhirpath.evaluate({}, expression, context, fhirpath_r4_model, {
           async: true,
           terminologyUrl: terminologyServerUrl ?? TERMINOLOGY_SERVER_URL,
           ...(fhirServerUrl && { fhirServerUrl })
@@ -74,84 +72,39 @@ export async function generateExpressionValues(
     }
   }
 
-  for (const linkId in itemPopulationContexts) {
-    const itemPopulationContext = itemPopulationContexts[linkId];
-    if (itemPopulationContext) {
-      const expression = itemPopulationContext.expression;
-
-      try {
-        const fhirPathResult = fhirpath.evaluate({}, expression, contextMap, fhirpath_r4_model, {
-          async: true,
-          terminologyUrl: terminologyServerUrl ?? TERMINOLOGY_SERVER_URL,
-          ...(fhirServerUrl && { fhirServerUrl })
-        });
-        itemPopulationContext.value = await handleFhirPathResult(fhirPathResult);
-      } catch (e) {
-        // e is not thrown as an Error type in fhirpath.js, so we can't use `if (e instanceof Error)` here
-        console.warn(
-          `SDC-Populate Error: fhirpath evaluation for ItemPopulationContext ${expression} failed. Details below:` +
-            e
-        );
-        issues.push(createInvalidWarningIssue(String(e)));
-        continue;
-      }
-
-      // Save evaluated item population context result into context object
-      itemPopulationContexts[linkId] = itemPopulationContext;
-    }
-  }
-
-  return {
-    evaluatedInitialExpressions: initialExpressions,
-    evaluatedItemPopulationContexts: itemPopulationContexts
-  };
+  return initialExpressions;
 }
 
 /**
- * Use FHIRPath.js to evaluate initialExpressions and generate its values to be populated into the questionnaireResponse.
- * There are some functions that are yet to be implemented in FHIRPath.js - these functions would be removed from the expressions to avoid errors.
+ * Use FHIRPath.js to evaluate an itemPopulationContext. Returns undefined if the evaluation fails.
  *
  * @author Sean Fong
  */
-export async function evaluateItemPopulationContexts(
-  itemPopulationContexts: Record<string, ItemPopulationContext>,
+export async function evaluateItemPopulationContext(
+  itemPopulationContext: ItemPopulationContext,
   contextMap: Record<string, any>,
   issues: OperationOutcomeIssue[],
   fetchTerminologyRequestConfig?: FetchTerminologyRequestConfig,
   fetchResourceRequestConfig?: FetchResourceRequestConfig
-): Promise<Record<string, any>> {
+): Promise<any[] | undefined> {
   const terminologyServerUrl = fetchTerminologyRequestConfig?.terminologyServerUrl ?? null;
   const fhirServerUrl = fetchResourceRequestConfig?.sourceServerUrl ?? null;
+  const expression = itemPopulationContext.expression;
 
-  for (const name in itemPopulationContexts) {
-    const itemPopulationContext = itemPopulationContexts[name];
-    if (itemPopulationContext) {
-      let evaluatedResult: any[];
-      const expression = itemPopulationContext.expression;
-
-      // Evaluate expression by LaunchPatient or PrePopQuery
-      try {
-        const fhirPathResult = fhirpath.evaluate({}, expression, contextMap, fhirpath_r4_model, {
-          async: true,
-          terminologyUrl: terminologyServerUrl ?? TERMINOLOGY_SERVER_URL,
-          ...(fhirServerUrl && { fhirServerUrl })
-        });
-        evaluatedResult = await handleFhirPathResult(fhirPathResult);
-      } catch (e) {
-        // e is not thrown as an Error type in fhirpath.js, so we can't use `if (e instanceof Error)` here
-        console.warn(
-          `SDC-Populate Error: fhirpath evaluation for ItemPopulationContext ${expression} failed. Details below:` +
-            e
-        );
-        issues.push(createInvalidWarningIssue(String(e)));
-
-        continue;
-      }
-
-      // Save evaluated item population context result into context object
-      contextMap[itemPopulationContext.name] = evaluatedResult;
-    }
+  try {
+    const fhirPathResult = fhirpath.evaluate({}, expression, contextMap, fhirpath_r4_model, {
+      async: true,
+      terminologyUrl: terminologyServerUrl ?? TERMINOLOGY_SERVER_URL,
+      ...(fhirServerUrl && { fhirServerUrl })
+    });
+    return await handleFhirPathResult(fhirPathResult);
+  } catch (e) {
+    // e is not thrown as an Error type in fhirpath.js, so we can't use `if (e instanceof Error)` here
+    console.warn(
+      `SDC-Populate Error: fhirpath evaluation for ItemPopulationContext ${expression} failed. Details below:` +
+        e
+    );
+    issues.push(createInvalidWarningIssue(String(e)));
+    return undefined;
   }
-
-  return contextMap;
 }

@@ -32,6 +32,7 @@ export interface ItemPopulationContext {
 
 export interface PopulationExpressions {
   initialExpressions: Record<string, InitialExpression>;
+  /** Keyed by the linkId of the item that declares it */
   itemPopulationContexts: Record<string, ItemPopulationContext>;
 }
 

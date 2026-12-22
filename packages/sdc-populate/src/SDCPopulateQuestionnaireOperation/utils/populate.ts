@@ -32,9 +32,11 @@ import type {
 } from 'fhir/r4';
 import { fetchQuestionnaire } from '../api/fetchQuestionnaire';
 import { isSubjectParameter } from './index';
+import type { ItemQueryResults } from './createFhirPathContext';
 import { createFhirPathContext } from './createFhirPathContext';
 import { readPopulationExpressions } from './readPopulationExpressions';
-import { evaluateItemPopulationContexts, generateExpressionValues } from './evaluateExpressions';
+import { generateExpressionValues } from './evaluateExpressions';
+import { createPopulatedContext, createQuestionnaireScopes } from './itemScopes';
 import { constructResponse } from './constructResponse';
 import { createOutputParameters } from './createOutputParameters';
 import { removeEmptyAnswersFromResponse } from './removeEmptyAnswers';
@@ -77,48 +79,50 @@ export async function populate(
   const encounter = parameters.parameter.find((param) => isEncounterContextParameter(param))
     ?.part?.[1].resource as Encounter | undefined;
 
-  // Create contextMap to hold variables for population
-  let fhirPathContext = await createFhirPathContext(
+  // Create contextMap to hold the names visible to the whole form
+  const itemQueryResults: ItemQueryResults = new Map();
+  const fhirPathContext = await createFhirPathContext(
     parameters,
     questionnaire,
     fetchResourceCallback,
     fetchResourceRequestConfig,
     issues,
-    fetchTerminologyRequestConfig
+    fetchTerminologyRequestConfig,
+    itemQueryResults
   );
 
   // Read expressions to be populated from questionnaire recursively
   // i.e. itemPopulationContext, initialExpression
   const populationExpressions = readPopulationExpressions(questionnaire, issues);
 
-  // Evaluate itemPopulationContexts and add them to contextMap
-  fhirPathContext = await evaluateItemPopulationContexts(
-    populationExpressions.itemPopulationContexts,
+  const { itemPopulationContexts } = populationExpressions;
+
+  // Create the scope of each item, evaluating the variables and itemPopulationContexts that items declare
+  const scopes = await createQuestionnaireScopes(
+    questionnaire,
     fhirPathContext,
+    itemPopulationContexts,
+    itemQueryResults,
     issues,
     fetchTerminologyRequestConfig,
     fetchResourceRequestConfig
   );
 
-  // Get values for expressions
-  const { evaluatedInitialExpressions, evaluatedItemPopulationContexts } =
-    await generateExpressionValues(
-      populationExpressions,
-      fhirPathContext,
-      issues,
-      fetchTerminologyRequestConfig,
-      fetchResourceRequestConfig
-    );
+  // Get values for initialExpressions
+  const initialExpressions = await generateExpressionValues(
+    populationExpressions.initialExpressions,
+    scopes,
+    issues,
+    fetchTerminologyRequestConfig,
+    fetchResourceRequestConfig
+  );
 
   // Construct response from initialExpressions
   const questionnaireResponse = await constructResponse(
     questionnaire,
     subjectReference,
-    {
-      initialExpressions: evaluatedInitialExpressions,
-      itemPopulationContexts: evaluatedItemPopulationContexts
-    },
-    fhirPathContext,
+    { initialExpressions, itemPopulationContexts },
+    scopes,
     user,
     encounter,
     fetchTerminologyCallback,
@@ -140,5 +144,5 @@ export async function populate(
     questionnaireResponse
   );
 
-  return createOutputParameters(cleanQuestionnaireResponse, issues, fhirPathContext);
+  return createOutputParameters(cleanQuestionnaireResponse, issues, createPopulatedContext(scopes));
 }
