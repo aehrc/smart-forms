@@ -337,6 +337,35 @@ describe('enableWhen utils - Phase 1', () => {
       expect(result).toBe(true);
     });
 
+    it('distinguishes the same code in different systems', () => {
+      const condition: QuestionnaireItemEnableWhen = {
+        question: 'result',
+        operator: '=',
+        answerCoding: { system: 'http://example.org/lab-b', code: 'P', display: 'Positive' }
+      };
+      const answer = { valueCoding: { system: 'http://example.org/lab-a', code: 'P' } };
+
+      expect(isEnabledAnswerTypeSwitcher(condition, answer)).toBe(false);
+      expect(isEnabledAnswerTypeSwitcher({ ...condition, operator: '!=' }, answer)).toBe(true);
+      expect(isEnabledAnswerTypeSwitcher(condition, { valueCoding: { code: 'P' } })).toBe(false);
+      expect(
+        isEnabledAnswerTypeSwitcher(condition, {
+          valueCoding: { system: 'http://example.org/lab-b', display: 'Positive' }
+        })
+      ).toBe(false);
+    });
+
+    it('matches by code when the condition does not specify a system', () => {
+      const condition: QuestionnaireItemEnableWhen = {
+        question: 'result',
+        operator: '=',
+        answerCoding: { code: 'P' }
+      };
+      const answer = { valueCoding: { system: 'http://example.org/lab-a', code: 'P' } };
+
+      expect(isEnabledAnswerTypeSwitcher(condition, answer)).toBe(true);
+    });
+
     it('should return correct result for matching string values', () => {
       const enableWhen: QuestionnaireItemEnableWhen = {
         question: 'test-question',
