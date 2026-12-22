@@ -1,10 +1,12 @@
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 import { getValueSetCodings, getValueSetPromise } from '../utils/valueSet';
 import type { Coding, QuestionnaireItem, ValueSet } from 'fhir/r4';
 import { addDisplayToCodingArray } from '../utils/questionnaireStoreUtils/addDisplayToCodings';
 import type { ProcessedValueSet } from '../interfaces/valueSet.interface';
 import { useQuestionnaireStore } from '../stores';
 import type { CalculatedExpression } from '../interfaces';
+import { RepeatGroupInstanceIdContext } from '../contexts/RepeatGroupInstanceIdContext';
+import { getDisplayValueInInstance } from '../utils/calculatedExpression';
 
 function useDynamicValueSetEffect(
   qItem: QuestionnaireItem,
@@ -15,6 +17,7 @@ function useDynamicValueSetEffect(
   onSetDynamicCodingsUpdated: (updated: boolean) => void,
   onSetServerError: (error: Error) => void
 ) {
+  const instanceId = useContext(RepeatGroupInstanceIdContext);
   const calculatedExpressions = useQuestionnaireStore.use.calculatedExpressions();
   const addCodingToCache = useQuestionnaireStore.use.addCodingToCache();
   const lastUpdatableValueSetUrlRef = useRef<string | null>(null);
@@ -23,7 +26,8 @@ function useDynamicValueSetEffect(
   const updatableValueSetUrl = getUpdatableValueSetUrl(
     qItem,
     calculatedExpressions,
-    processedValueSets
+    processedValueSets,
+    instanceId
   );
 
   useEffect(() => {
@@ -91,17 +95,17 @@ function useDynamicValueSetEffect(
 export function getUpdatableValueSetUrl(
   qItem: QuestionnaireItem,
   calculatedExpressions: Record<string, CalculatedExpression[]>,
-  processedValueSets: Record<string, ProcessedValueSet>
+  processedValueSets: Record<string, ProcessedValueSet>,
+  instanceId: string | null = null
 ) {
   const cqfAnswerValueSetCqfExpression = calculatedExpressions[qItem.linkId]?.find(
     (exp) => exp.from === 'item._answerValueSet'
   );
-  if (
+  const value =
     cqfAnswerValueSetCqfExpression &&
-    typeof cqfAnswerValueSetCqfExpression?.value === 'string' &&
-    cqfAnswerValueSetCqfExpression.value !== ''
-  ) {
-    return cqfAnswerValueSetCqfExpression.value;
+    getDisplayValueInInstance(cqfAnswerValueSetCqfExpression, instanceId);
+  if (typeof value === 'string' && value !== '') {
+    return value;
   }
 
   return processedValueSets[qItem.answerValueSet ?? '']?.updatableValueSetUrl ?? '';

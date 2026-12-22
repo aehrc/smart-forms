@@ -17,7 +17,12 @@
 
 import fhirpath from 'fhirpath';
 import fhirpath_r4_model from 'fhirpath/fhir-context/r4';
-import type { Expression, QuestionnaireResponse, QuestionnaireResponseItem } from 'fhir/r4';
+import type {
+  Expression,
+  Questionnaire,
+  QuestionnaireResponse,
+  QuestionnaireResponseItem
+} from 'fhir/r4';
 import type { EnableWhenExpressions } from '../interfaces/enableWhen.interface';
 import { evaluateEnableWhenExpressions } from './enableWhenExpression';
 import { evaluateTargetConstraints } from './targetConstraint';
@@ -27,6 +32,8 @@ import { evaluateDynamicValueSets } from './parameterisedValueSets';
 import type { ComputedQRItemUpdates } from '../interfaces/computedUpdates.interface';
 import type { AnswerOptionsToggleExpression } from '../interfaces/answerOptionsToggleExpression.interface';
 import { evaluateAnswerOptionsToggleExpressions } from './answerOptionsToggleExpressions';
+import type { ItemScopes } from './itemScopes';
+import { createItemScopes } from './itemScopes';
 
 interface ExpressionUpdate<T> {
   isUpdated: boolean;
@@ -35,7 +42,7 @@ interface ExpressionUpdate<T> {
 
 export async function evaluateOtherExpressions(
   updatedResponse: QuestionnaireResponse,
-  updatedResponseItemMap: Record<string, QuestionnaireResponseItem[]>,
+  questionnaire: Questionnaire,
   variables: Variables,
   existingFhirPathContext: Record<string, any>,
   existingFhirPathTerminologyCache: Record<string, any>,
@@ -90,10 +97,11 @@ export async function evaluateOtherExpressions(
   const computedQRItemUpdates: ComputedQRItemUpdates = {};
   const {
     fhirPathContext: updatedFhirPathContext,
+    itemScopes,
     fhirPathTerminologyCache: updatedFhirPathTerminologyCache
   } = await createFhirPathContext(
     updatedResponse,
-    updatedResponseItemMap,
+    questionnaire,
     variables,
     existingFhirPathContext,
     existingFhirPathTerminologyCache,
@@ -106,7 +114,8 @@ export async function evaluateOtherExpressions(
       updatedFhirPathContext,
       updatedFhirPathTerminologyCache,
       targetConstraints,
-      terminologyServerUrl
+      terminologyServerUrl,
+      itemScopes
     );
 
   // Update enableWhenExpressions
@@ -115,7 +124,8 @@ export async function evaluateOtherExpressions(
       updatedFhirPathContext,
       updatedFhirPathTerminologyCache,
       enableWhenExpressions,
-      terminologyServerUrl
+      terminologyServerUrl,
+      itemScopes
     );
 
   // Update answerOptionsToggleExpressions
@@ -128,7 +138,8 @@ export async function evaluateOtherExpressions(
     updatedFhirPathContext,
     updatedFhirPathTerminologyCache,
     answerOptionsToggleExpressions,
-    terminologyServerUrl
+    terminologyServerUrl,
+    itemScopes
   );
 
   for (const linkId in computedNewAnswersAnswerOptionsToggleExpressions) {
@@ -145,7 +156,8 @@ export async function evaluateOtherExpressions(
     updatedFhirPathContext,
     updatedFhirPathTerminologyCache,
     processedValueSets,
-    terminologyServerUrl
+    terminologyServerUrl,
+    itemScopes
   );
 
   for (const linkId in computedNewAnswersDynamicValueSets) {
@@ -175,15 +187,22 @@ export async function evaluateOtherExpressions(
   };
 }
 
+/**
+ * Creates the context to evaluate expressions with, from the latest response.
+ *
+ * @returns fhirPathContext - Names visible to the whole form: resources, additionalContext and root variables
+ * @returns itemScopes - Names visible to each item, including the variables that items declare
+ */
 export async function createFhirPathContext(
   questionnaireResponse: QuestionnaireResponse,
-  questionnaireResponseItemMap: Record<string, QuestionnaireResponseItem[]>,
+  questionnaire: Questionnaire,
   variables: Variables,
   existingFhirPathContext: Record<string, any>,
   fhirPathTerminologyCache: Record<string, any>,
   terminologyServerUrl: string
 ): Promise<{
   fhirPathContext: Record<string, any>;
+  itemScopes: ItemScopes;
   fhirPathTerminologyCache: Record<string, any>;
 }> {
   const { fhirPathVariables: variablesFhirPath, xFhirQueryVariables: variablesXFhirQuery } =
@@ -213,30 +232,17 @@ export async function createFhirPathContext(
   fhirPathContext = fhirPathEvalResult.fhirPathContext;
   fhirPathTerminologyCache = fhirPathEvalResult.fhirPathTerminologyCache;
 
-  // Add variables of items that exist in questionnaireResponseItemMap into fhirPathContext
-  for (const linkId in questionnaireResponseItemMap) {
-    const qrItems = questionnaireResponseItemMap[linkId] ?? [];
+  // Item-level variables are only visible to the item that declares them and its descendants
+  const itemScopes = await createItemScopes(
+    questionnaire,
+    questionnaireResponse,
+    variables,
+    fhirPathContext,
+    fhirPathTerminologyCache,
+    terminologyServerUrl
+  );
 
-    // Ensure at least one iteration even if qrItems is empty
-    const qrItemsToProcess = qrItems.length > 0 ? qrItems : [undefined];
-
-    // For non-repeat groups, the same linkId will have only one item
-    // For repeat groups, the same linkId will have multiple items
-    for (const qrItem of qrItemsToProcess) {
-      const fhirPathEvalResult = await evaluateLinkIdVariables(
-        linkId,
-        variablesFhirPath,
-        fhirPathContext,
-        fhirPathTerminologyCache,
-        terminologyServerUrl,
-        qrItem
-      );
-      fhirPathContext = fhirPathEvalResult.fhirPathContext;
-      fhirPathTerminologyCache = fhirPathEvalResult.fhirPathTerminologyCache;
-    }
-  }
-
-  return { fhirPathContext, fhirPathTerminologyCache };
+  return { fhirPathContext, itemScopes, fhirPathTerminologyCache };
 }
 
 export function addEmptyXFhirQueryVariablesToFhirPathContext(
@@ -252,6 +258,12 @@ export function addEmptyXFhirQueryVariablesToFhirPathContext(
   return fhirPathContext;
 }
 
+/**
+ * Evaluates the FHIRPath variables declared on an item and adds them to fhirPathContext, which should be a copy that
+ * belongs to the item's scope.
+ *
+ * @param qrItem - The item in the response, used as the input (%context) of the expressions
+ */
 export async function evaluateLinkIdVariables(
   linkId: string,
   variablesFhirPath: Record<string, Expression[]>,
@@ -267,7 +279,13 @@ export async function evaluateLinkIdVariables(
 
   for (const variable of linkIdVariables) {
     if (variable.expression && variable.name) {
-      if (isExpressionCached(variable.expression, fhirPathTerminologyCache)) {
+      // The expression can read answers from qrItem, so a cached result is only valid for the same qrItem
+      const cacheKey = qrItem
+        ? `${variable.expression}|${JSON.stringify(qrItem)}`
+        : variable.expression;
+      const isCacheable = !variable.expression.includes('%');
+      if (isCacheable && Object.prototype.hasOwnProperty.call(fhirPathTerminologyCache, cacheKey)) {
+        fhirPathContext[`${variable.name}`] = fhirPathTerminologyCache[cacheKey];
         continue;
       }
 
@@ -289,11 +307,16 @@ export async function evaluateLinkIdVariables(
         fhirPathContext[`${variable.name}`] = result;
 
         // If fhirPathResult is an async terminology call, cache the result
-        if (fhirPathResult instanceof Promise) {
-          cacheTerminologyResult(variable.expression, result, fhirPathTerminologyCache);
+        if (isCacheable && fhirPathResult instanceof Promise) {
+          fhirPathTerminologyCache[cacheKey] = result;
         }
       } catch (e) {
         console.warn(e.message, `LinkId: ${linkId}\nExpression: ${variable.expression}`);
+
+        // Don't let expressions read an outer value of the same name in place of the failed one
+        if (variable.name in fhirPathContext) {
+          fhirPathContext[variable.name] = [];
+        }
       }
     }
   }

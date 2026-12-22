@@ -18,6 +18,7 @@
 import React, { useContext, useMemo } from 'react';
 import type { QuestionnaireItem, QuestionnaireResponseItem } from 'fhir/r4';
 import { RepeatGroupInstanceContext } from '../../../contexts/RepeatGroupInstanceContext';
+import { RepeatGroupInstanceIdContext } from '../../../contexts/RepeatGroupInstanceIdContext';
 import { appendRepeatInstanceIndex } from '../../../utils/validateErrorKey';
 import type { PropsWithParentIsReadOnlyAttribute } from '../../../interfaces/renderProps.interface';
 import type { TableRowProps } from '@mui/material/TableRow';
@@ -88,6 +89,10 @@ function GroupTableRow(props: GroupTableRowProps) {
     [parentRepeatInstancePath, qrRowIndex]
   );
 
+  // The row of a non-repeating gtable is not an instance, so it belongs to the enclosing one
+  const parentInstanceId = useContext(RepeatGroupInstanceIdContext);
+  const instanceId = tableQItem.repeats ? rowId : parentInstanceId;
+
   if (showExtraGTableInteractions) {
     return (
       <Draggable draggableId={rowId} index={index}>
@@ -121,15 +126,17 @@ function GroupTableRow(props: GroupTableRowProps) {
               />
             </>
             <RepeatGroupInstanceContext.Provider value={repeatInstancePath}>
-              <GroupTableRowCells
-                qItem={tableQItem}
-                qrItem={answeredQrItem}
-                qItemsIndexMap={qItemsIndexMap}
-                visibleItemLabels={visibleItemLabels}
-                calculatedColumnWidths={calculatedColumnWidths}
-                parentIsReadOnly={readOnly}
-                onQrItemChange={(newQrGroup) => onRowChange(newQrGroup, rowId)}
-              />
+              <RepeatGroupInstanceIdContext.Provider value={instanceId}>
+                <GroupTableRowCells
+                  qItem={tableQItem}
+                  qrItem={answeredQrItem}
+                  qItemsIndexMap={qItemsIndexMap}
+                  visibleItemLabels={visibleItemLabels}
+                  calculatedColumnWidths={calculatedColumnWidths}
+                  parentIsReadOnly={readOnly}
+                  onQrItemChange={(newQrGroup) => onRowChange(newQrGroup, rowId)}
+                />
+              </RepeatGroupInstanceIdContext.Provider>
             </RepeatGroupInstanceContext.Provider>
             <RemoveRowButton
               nullableQrItem={nullableQrItem}
@@ -147,15 +154,17 @@ function GroupTableRow(props: GroupTableRowProps) {
     <TableRow>
       <TableCell padding="checkbox" />
       <RepeatGroupInstanceContext.Provider value={repeatInstancePath}>
-        <GroupTableRowCells
-          qItem={tableQItem}
-          qrItem={answeredQrItem}
-          qItemsIndexMap={qItemsIndexMap}
-          visibleItemLabels={visibleItemLabels}
-          calculatedColumnWidths={calculatedColumnWidths}
-          parentIsReadOnly={readOnly}
-          onQrItemChange={(newQrGroup) => onRowChange(newQrGroup, rowId)}
-        />
+        <RepeatGroupInstanceIdContext.Provider value={instanceId}>
+          <GroupTableRowCells
+            qItem={tableQItem}
+            qrItem={answeredQrItem}
+            qItemsIndexMap={qItemsIndexMap}
+            visibleItemLabels={visibleItemLabels}
+            calculatedColumnWidths={calculatedColumnWidths}
+            parentIsReadOnly={readOnly}
+            onQrItemChange={(newQrGroup) => onRowChange(newQrGroup, rowId)}
+          />
+        </RepeatGroupInstanceIdContext.Provider>
       </RepeatGroupInstanceContext.Provider>
       <TableCell padding="checkbox" />
     </TableRow>

@@ -120,6 +120,7 @@ function RepeatGroupView(props: RepeatGroupViewProps) {
                 <Collapse key={id} timeout={200}>
                   <RepeatGroupItem
                     qItem={qItem}
+                    instanceId={id}
                     repeatGroupIndex={index}
                     qrInstanceIndex={qrInstanceIndexes[index]}
                     answeredQrItem={answeredQrItem}
@@ -173,6 +174,7 @@ function RepeatGroupView(props: RepeatGroupViewProps) {
               <Collapse key={id} timeout={200}>
                 <RepeatGroupItem
                   qItem={qItem}
+                  instanceId={id}
                   repeatGroupIndex={index}
                   qrInstanceIndex={qrInstanceIndexes[index]}
                   answeredQrItem={answeredQrItem}

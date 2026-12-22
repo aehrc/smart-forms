@@ -32,9 +32,14 @@ export interface EnableWhenExpressions {
   repeatExpressions: Record<string, EnableWhenRepeatExpression>;
 }
 
+/**
+ * @property enabledIndexes - Set if the expression reads a variable declared within a repeating group: whether the item
+ * is enabled in each repetition. `isEnabled` then applies to a repetition that is not in the response yet.
+ */
 export interface EnableWhenSingleExpression {
   expression: string;
   isEnabled?: boolean;
+  enabledIndexes?: boolean[];
 }
 
 export interface EnableWhenRepeatExpression {

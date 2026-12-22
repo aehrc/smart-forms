@@ -15,9 +15,12 @@
  * limitations under the License.
  */
 
+import { useContext } from 'react';
+import { RepeatGroupInstanceIdContext } from '../contexts/RepeatGroupInstanceIdContext';
 import { useQuestionnaireStore } from '../stores';
 import type { QuestionnaireItem } from 'fhir/r4';
 import type { CalculatedExpression } from '../interfaces';
+import { getDisplayValueInInstance } from '../utils/calculatedExpression';
 
 /**
  * Returns the value of a cqf-expression, calculatedExpression or ItemTextAriaLabelExpression.
@@ -34,6 +37,7 @@ function useDisplayCqfAndCalculatedExpression(
   qItem: QuestionnaireItem,
   from: CalculatedExpression['from']
 ): string | null {
+  const instanceId = useContext(RepeatGroupInstanceIdContext);
   const calculatedExpressions = useQuestionnaireStore.use.calculatedExpressions();
 
   const cqfOrCalcExpression = calculatedExpressions?.[qItem.linkId]?.find(
@@ -45,20 +49,15 @@ function useDisplayCqfAndCalculatedExpression(
     return null;
   }
 
-  if (
-    typeof cqfOrCalcExpression.value === 'string' ||
-    typeof cqfOrCalcExpression.value === 'number' ||
-    cqfOrCalcExpression.value === null
-  ) {
+  const value = getDisplayValueInInstance(cqfOrCalcExpression, instanceId);
+  if (typeof value === 'string' || typeof value === 'number' || value === null) {
     // calculatedExpression value is null
-    if (cqfOrCalcExpression.value === null) {
+    if (value === null) {
       return '';
     }
 
     // calculatedExpression value is string or number
-    return typeof cqfOrCalcExpression.value === 'string'
-      ? cqfOrCalcExpression.value
-      : cqfOrCalcExpression.value.toString();
+    return typeof value === 'string' ? value : value.toString();
   }
 
   return null;

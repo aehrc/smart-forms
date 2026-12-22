@@ -15,7 +15,8 @@
  * limitations under the License.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
+import { RepeatGroupInstanceIdContext } from '../contexts/RepeatGroupInstanceIdContext';
 import type { Coding, FhirResource, QuestionnaireItem, ValueSet } from 'fhir/r4';
 import {
   getCodingsForAnswerValueSet,
@@ -49,6 +50,7 @@ function useValueSetCodings(qItem: QuestionnaireItem): {
   const launchContexts = useQuestionnaireStore.use.launchContexts();
   const processedValueSets = useQuestionnaireStore.use.processedValueSets();
   const cachedValueSetCodings = useQuestionnaireStore.use.cachedValueSetCodings();
+  const instanceId = useContext(RepeatGroupInstanceIdContext);
   const calculatedExpressions = useQuestionnaireStore.use.calculatedExpressions();
   const addCodingToCache = useQuestionnaireStore.use.addCodingToCache();
   const { xFhirQueryVariables } = useQuestionnaireStore.use.variables();
@@ -155,7 +157,10 @@ function useValueSetCodings(qItem: QuestionnaireItem): {
 
     // Only proceed if updatableValueSetUrl is equal to qItem.answerValueSet
     // If we don't have this check, dynamicValueSetEffect that returns 0 codings are going to fallback-expand against their original qItem.answerValueSet, which is not what we want
-    if (getUpdatableValueSetUrl(qItem, calculatedExpressions, processedValueSets) !== valueSetUrl) {
+    if (
+      getUpdatableValueSetUrl(qItem, calculatedExpressions, processedValueSets, instanceId) !==
+      valueSetUrl
+    ) {
       return;
     }
 
@@ -183,6 +188,7 @@ function useValueSetCodings(qItem: QuestionnaireItem): {
     addCodingToCache,
     calculatedExpressions,
     codingsCount,
+    instanceId,
     processedValueSets,
     qItem,
     terminologyServerUrl

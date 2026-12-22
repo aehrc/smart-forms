@@ -61,7 +61,7 @@ describe('enableWhenExpression utils', () => {
         resourceType: 'QuestionnaireResponse' as const,
         status: 'in-progress' as const
       },
-      initialResponseItemMap: {},
+      questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
       enableWhenExpressions: {
         singleExpressions: {},
         repeatExpressions: {}

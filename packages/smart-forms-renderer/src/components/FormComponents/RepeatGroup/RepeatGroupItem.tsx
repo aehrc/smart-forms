@@ -20,6 +20,7 @@ import { RepeatGroupContainerStack } from '../RepeatItem/RepeatItem.styles';
 import Box from '@mui/material/Box';
 import GroupItem from '../GroupItem/GroupItem';
 import { RepeatGroupInstanceContext } from '../../../contexts/RepeatGroupInstanceContext';
+import { RepeatGroupInstanceIdContext } from '../../../contexts/RepeatGroupInstanceIdContext';
 import { appendRepeatInstanceIndex } from '../../../utils/validateErrorKey';
 import type {
   PropsWithParentIsReadOnlyAttribute,
@@ -33,6 +34,7 @@ interface RepeatGroupItemProps
   extends PropsWithQrItemChangeHandler,
     PropsWithParentIsReadOnlyAttribute {
   qItem: QuestionnaireItem;
+  instanceId: string;
   repeatGroupIndex: number;
   /** This instance's index within the QuestionnaireResponse, or null if it isn't in the QR yet */
   qrInstanceIndex: number | null;
@@ -46,6 +48,7 @@ interface RepeatGroupItemProps
 function RepeatGroupItem(props: RepeatGroupItemProps) {
   const {
     qItem,
+    instanceId,
     repeatGroupIndex,
     qrInstanceIndex,
     answeredQrItem,
@@ -74,16 +77,18 @@ function RepeatGroupItem(props: RepeatGroupItemProps) {
     <RepeatGroupInstanceContext.Provider value={repeatInstancePath}>
       <RepeatGroupContainerStack direction="row">
         <Box sx={{ flexGrow: 1, overflowX: 'auto' }}>
-          <GroupItem
-            qItem={qItem}
-            qrItem={answeredQrItem}
-            isRepeated={true}
-            parentIsRepeatGroup={true}
-            parentRepeatGroupIndex={repeatGroupIndex}
-            parentIsReadOnly={parentIsReadOnly}
-            groupCardElevation={groupCardElevation}
-            onQrItemChange={onQrItemChange}
-          />
+          <RepeatGroupInstanceIdContext.Provider value={instanceId}>
+            <GroupItem
+              qItem={qItem}
+              qrItem={answeredQrItem}
+              isRepeated={true}
+              parentIsRepeatGroup={true}
+              parentRepeatGroupIndex={repeatGroupIndex}
+              parentIsReadOnly={parentIsReadOnly}
+              groupCardElevation={groupCardElevation}
+              onQrItemChange={onQrItemChange}
+            />
+          </RepeatGroupInstanceIdContext.Provider>
         </Box>
         <RemoveItemButton
           nullableQrItem={nullableQrItem}

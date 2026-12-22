@@ -1,11 +1,8 @@
-import type {
-  Extension,
-  QuestionnaireItem,
-  QuestionnaireResponse,
-  QuestionnaireResponseItem
-} from 'fhir/r4';
+import type { Extension, Questionnaire, QuestionnaireItem, QuestionnaireResponse } from 'fhir/r4';
 import type { BindingParameter, ProcessedValueSet } from '../interfaces/valueSet.interface';
 import type { Variables } from '../interfaces';
+import type { ItemScopes } from './itemScopes';
+import { getItemContext } from './itemScopes';
 import {
   cacheTerminologyResult,
   createFhirPathContext,
@@ -93,7 +90,7 @@ export function addBindingParametersToValueSetUrl(
 
 interface EvaluateInitialDynamicValueSetsParams {
   initialResponse: QuestionnaireResponse;
-  initialResponseItemMap: Record<string, QuestionnaireResponseItem[]>;
+  questionnaire: Questionnaire;
   processedValueSets: Record<string, ProcessedValueSet>;
   variables: Variables;
   existingFhirPathContext: Record<string, any>;
@@ -110,7 +107,7 @@ export async function evaluateInitialDynamicValueSets(
 }> {
   const {
     initialResponse,
-    initialResponseItemMap,
+    questionnaire,
     processedValueSets,
     variables,
     existingFhirPathContext,
@@ -131,13 +128,13 @@ export async function evaluateInitialDynamicValueSets(
 
   const fhirPathEvalResult = await createFhirPathContext(
     initialResponse,
-    initialResponseItemMap,
+    questionnaire,
     variables,
     existingFhirPathContext,
     fhirPathTerminologyCache,
     terminologyServerUrl
   );
-  const updatedFhirPathContext = fhirPathEvalResult.fhirPathContext;
+  const { fhirPathContext: updatedFhirPathContext, itemScopes } = fhirPathEvalResult;
   fhirPathTerminologyCache = fhirPathEvalResult.fhirPathTerminologyCache;
 
   for (const key in processedValueSets) {
@@ -156,7 +153,8 @@ export async function evaluateInitialDynamicValueSets(
           const fhirPathResult = fhirpath.evaluate(
             {},
             bindingParameter.fhirPathExpression,
-            updatedFhirPathContext,
+            // Items sharing a value set share its parameters, so they are read in the scope of the first item
+            getItemContext(itemScopes, processedValueSet.linkIds?.[0], updatedFhirPathContext),
             fhirpath_r4_model,
             {
               async: true,
@@ -214,7 +212,8 @@ export async function evaluateDynamicValueSets(
   fhirPathContext: Record<string, any>,
   fhirPathTerminologyCache: Record<string, any>,
   processedValueSets: Record<string, ProcessedValueSet>,
-  terminologyServerUrl: string
+  terminologyServerUrl: string,
+  itemScopes?: ItemScopes
 ): Promise<{
   isUpdated: boolean;
   updatedProcessedValueSets: Record<string, ProcessedValueSet>;
@@ -238,7 +237,7 @@ export async function evaluateDynamicValueSets(
           const fhirPathResult = fhirpath.evaluate(
             {},
             bindingParameter.fhirPathExpression,
-            fhirPathContext,
+            getItemContext(itemScopes, processedValueSet.linkIds?.[0], fhirPathContext),
             fhirpath_r4_model,
             {
               async: true,

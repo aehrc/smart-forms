@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import type { QuestionnaireResponse, QuestionnaireResponseItem } from 'fhir/r4';
+import type { Questionnaire, QuestionnaireResponse } from 'fhir/r4';
 import {
   cacheTerminologyResult,
   createFhirPathContext,
@@ -25,12 +25,14 @@ import {
 import fhirpath from 'fhirpath';
 import fhirpath_r4_model from 'fhirpath/fhir-context/r4';
 import type { Variables } from '../interfaces';
+import type { ItemScopes } from './itemScopes';
+import { getItemContext } from './itemScopes';
 import type { AnswerOptionsToggleExpression } from '../interfaces/answerOptionsToggleExpression.interface';
 import type { ComputedNewAnswers } from '../interfaces/computedUpdates.interface';
 
 interface EvaluateInitialAnswerOptionsToggleExpressionsParams {
   initialResponse: QuestionnaireResponse;
-  initialResponseItemMap: Record<string, QuestionnaireResponseItem[]>;
+  questionnaire: Questionnaire;
   answerOptionsToggleExpressions: Record<string, AnswerOptionsToggleExpression[]>;
   variables: Variables;
   existingFhirPathContext: Record<string, any>;
@@ -47,7 +49,7 @@ export async function evaluateInitialAnswerOptionsToggleExpressions(
 }> {
   const {
     initialResponse,
-    initialResponseItemMap,
+    questionnaire,
     answerOptionsToggleExpressions,
     variables,
     existingFhirPathContext,
@@ -57,13 +59,13 @@ export async function evaluateInitialAnswerOptionsToggleExpressions(
 
   const fhirPathEvalResult = await createFhirPathContext(
     initialResponse,
-    initialResponseItemMap,
+    questionnaire,
     variables,
     existingFhirPathContext,
     fhirPathTerminologyCache,
     terminologyServerUrl
   );
-  const updatedFhirPathContext = fhirPathEvalResult.fhirPathContext;
+  const { fhirPathContext: updatedFhirPathContext, itemScopes } = fhirPathEvalResult;
   fhirPathTerminologyCache = fhirPathEvalResult.fhirPathTerminologyCache;
 
   for (const linkId in answerOptionsToggleExpressions) {
@@ -84,7 +86,7 @@ export async function evaluateInitialAnswerOptionsToggleExpressions(
         const fhirPathResult = fhirpath.evaluate(
           {},
           expression,
-          updatedFhirPathContext,
+          getItemContext(itemScopes, linkId, updatedFhirPathContext),
           fhirpath_r4_model,
           {
             async: true,
@@ -133,7 +135,8 @@ export async function evaluateAnswerOptionsToggleExpressions(
   fhirPathContext: Record<string, any>,
   fhirPathTerminologyCache: Record<string, any>,
   answerOptionsToggleExpressions: Record<string, AnswerOptionsToggleExpression[]>,
-  terminologyServerUrl: string
+  terminologyServerUrl: string,
+  itemScopes?: ItemScopes
 ): Promise<{
   isUpdated: boolean;
   updatedAnswerOptionsToggleExpressions: Record<string, AnswerOptionsToggleExpression[]>;
@@ -158,7 +161,7 @@ export async function evaluateAnswerOptionsToggleExpressions(
         const fhirPathResult = fhirpath.evaluate(
           {},
           expression,
-          fhirPathContext,
+          getItemContext(itemScopes, linkId, fhirPathContext),
           fhirpath_r4_model,
           {
             async: true,
