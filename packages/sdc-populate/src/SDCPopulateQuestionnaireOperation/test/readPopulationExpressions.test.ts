@@ -115,9 +115,7 @@ describe('readPopulationExpressions - itemPopulationContext', () => {
 
   it('should still register the itemPopulationContext', () => {
     expect(itemPopulationContexts['repeat-group']).toBeDefined();
-    expect(itemPopulationContexts['repeat-group'].expression).toEqual(
-      '%Condition.entry.resource'
-    );
+    expect(itemPopulationContexts['repeat-group'].expression).toEqual('%Condition.entry.resource');
   });
 });
 
