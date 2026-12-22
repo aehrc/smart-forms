@@ -417,3 +417,134 @@ describe('validation of the child items of a question', () => {
     ]);
   });
 });
+
+describe('initial values of the child items of a question', () => {
+  test('keeps the initial value of a child item of a question without an initial value', async () => {
+    const initialQuestionnaire = questionnaire([
+      {
+        linkId: 'parent',
+        text: 'Parent',
+        type: 'string',
+        item: [
+          { linkId: 'child-a', text: 'Child A', type: 'string', initial: [{ valueString: 'init' }] }
+        ]
+      }
+    ]);
+
+    await buildForm({ questionnaire: initialQuestionnaire });
+
+    expect(getUpdatableQrItem('parent')).toEqual({
+      linkId: 'parent',
+      text: 'Parent',
+      answer: [
+        { item: [{ linkId: 'child-a', text: 'Child A', answer: [{ valueString: 'init' }] }] }
+      ]
+    });
+  });
+});
+
+describe('answerOptionsToggleExpression on a question with child items', () => {
+  const optionB = { system: 'http://example.org', code: 'b', display: 'B' };
+
+  // Option B is only available while src is 'yes'
+  function toggleChoice(linkId: string, childItems?: QuestionnaireItem[]): QuestionnaireItem {
+    return {
+      linkId,
+      text: linkId,
+      type: 'choice',
+      answerOption: [
+        { valueCoding: { system: 'http://example.org', code: 'a', display: 'A' } },
+        { valueCoding: optionB }
+      ],
+      extension: [
+        {
+          url: 'http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-answerOptionsToggleExpression',
+          extension: [
+            { url: 'option', valueCoding: optionB },
+            {
+              url: 'expression',
+              valueExpression: {
+                language: 'text/fhirpath',
+                expression: "%resource.item.where(linkId='src').answer.value = 'yes'"
+              }
+            }
+          ]
+        }
+      ],
+      ...(childItems && { item: childItems })
+    };
+  }
+
+  async function updateResponse(update: (response: QuestionnaireResponse) => void) {
+    const updatedResponse = structuredClone(
+      questionnaireResponseStore.getState().updatableResponse
+    );
+    update(updatedResponse);
+    formUpdateQueueStore.getState().enqueueFormUpdate({ questionnaireResponse: updatedResponse });
+    await settle();
+  }
+
+  // Answer src with 'yes' first - answers given in the same update as the first toggle evaluation
+  // are cleared
+  async function buildFormWithSrcYes(toggleQuestionnaire: Questionnaire) {
+    await buildForm({
+      questionnaire: toggleQuestionnaire,
+      questionnaireResponse: response([{ linkId: 'src', answer: [{ valueString: 'yes' }] }])
+    });
+    await settle();
+  }
+
+  async function setSrcToNo() {
+    await updateResponse((updatedResponse) => {
+      updatedResponse.item!.find((qrItem) => qrItem.linkId === 'src')!.answer = [
+        { valueString: 'no' }
+      ];
+    });
+  }
+
+  test('clears the answer of a question with child items, and keeps its child items', async () => {
+    await buildFormWithSrcYes(
+      questionnaire([
+        { linkId: 'src', text: 'Source', type: 'string' },
+        toggleChoice('med', [{ linkId: 'dose', text: 'Dose', type: 'string' }])
+      ])
+    );
+    await updateResponse((updatedResponse) => {
+      updatedResponse.item!.push({
+        linkId: 'med',
+        answer: [
+          { valueCoding: optionB, item: [{ linkId: 'dose', answer: [{ valueString: '2 puffs' }] }] }
+        ]
+      });
+    });
+    expect(getUpdatableQrItem('med')?.answer?.[0]?.valueCoding?.code).toBe('b');
+
+    await setSrcToNo();
+
+    expect(getUpdatableQrItem('med')?.answer).toEqual([
+      { item: [{ linkId: 'dose', answer: [{ valueString: '2 puffs' }] }] }
+    ]);
+  });
+
+  test('clears the answer of a child item nested within the answer of its question', async () => {
+    await buildFormWithSrcYes(
+      questionnaire([
+        { linkId: 'src', text: 'Source', type: 'string' },
+        { linkId: 'parent', text: 'Parent', type: 'string', item: [toggleChoice('med')] }
+      ])
+    );
+    await updateResponse((updatedResponse) => {
+      updatedResponse.item!.push({
+        linkId: 'parent',
+        answer: [
+          { valueString: 'p', item: [{ linkId: 'med', answer: [{ valueCoding: optionB }] }] }
+        ]
+      });
+    });
+    expect(getUpdatableQrItem('parent')?.answer?.[0]?.item?.[0]?.linkId).toBe('med');
+
+    await setSrcToNo();
+
+    expect(getUpdatableQrItem('parent')?.answer).toEqual([{ valueString: 'p' }]);
+  });
+});

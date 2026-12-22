@@ -116,30 +116,41 @@ function extractObservationBasedRecursive(
   const childQItems = qItem.item;
   if (!childQItems || childQItems.length === 0) return observations;
 
-  // Map qrItemOrItems into an array of qrItems
-  let childQrItems: QuestionnaireResponseItem[] = [];
+  // Map qrItemOrItems into the arrays of child qrItems to extract from: the instances of a repeat
+  // group, a group's item.item, or the child items nested within each of a question's answers
+  const childQrItemArrays: QuestionnaireResponseItem[][] = [];
   if (qrItemOrItems) {
     if (Array.isArray(qrItemOrItems)) {
-      childQrItems = qrItemOrItems;
+      childQrItemArrays.push(qrItemOrItems);
     } else {
-      childQrItems = qrItemOrItems.item ?? [];
+      childQrItemArrays.push(qrItemOrItems.item ?? []);
+      for (const answer of qrItemOrItems.answer ?? []) {
+        if (answer.item) {
+          childQrItemArrays.push(answer.item);
+        }
+      }
     }
   }
 
   const indexMap = mapQItemsIndex(qItem);
-  const qrItemsByIndex = getQrItemsIndex(childQItems, childQrItems, indexMap);
+  for (const childQrItems of childQrItemArrays) {
+    const qrItemsByIndex = getQrItemsIndex(childQItems, childQrItems, indexMap);
 
-  for (const [index, childQItem] of childQItems.entries()) {
-    const childQRItemOrItems = qrItemsByIndex[index];
+    for (const [index, childQItem] of childQItems.entries()) {
+      const childQRItemOrItems = qrItemsByIndex[index];
+      if (!childQRItemOrItems) {
+        continue;
+      }
 
-    const childObservations = extractObservationBasedRecursive(
-      childQItem,
-      childQRItemOrItems ?? null,
-      extraData
-    );
+      const childObservations = extractObservationBasedRecursive(
+        childQItem,
+        childQRItemOrItems,
+        extraData
+      );
 
-    if (childObservations) {
-      observations.push(...childObservations);
+      if (childObservations) {
+        observations.push(...childObservations);
+      }
     }
   }
 

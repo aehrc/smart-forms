@@ -169,8 +169,13 @@ function readInitialValuesRecursive(
       };
     }
 
+    // A question nests its child items within each answer (answer[].item). If the question has no
+    // initial answer, they are kept in an answer without a value.
     if (qItem.item && qItem.type !== 'group') {
-      qrItem.answer?.forEach((answer) => {
+      if (!qrItem.answer || qrItem.answer.length === 0) {
+        qrItem.answer = [{}];
+      }
+      qrItem.answer.forEach((answer) => {
         answer.item = initialValues.map((obj) => ({ ...obj }));
       });
     } else {
