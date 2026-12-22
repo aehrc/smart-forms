@@ -148,12 +148,19 @@ function RepeatGroup(props: RepeatGroupProps) {
   }
 
   function handleRemoveItem(id: string) {
+    const removedIndex = latestRepeatGroupsRef.current.findIndex(
+      (repeatGroup) => repeatGroup.id === id
+    );
+    if (removedIndex === -1) {
+      // The instance has already been removed, e.g. the instances were replaced from outside
+      return;
+    }
+
     const updatedRepeatGroups = latestRepeatGroupsRef.current.filter(
       (repeatGroup) => repeatGroup.id !== id
     );
 
-    const newLastItemIndex = latestRepeatGroupsRef.current.length;
-    mutateRepeatEnableWhenItems(qItem.linkId, newLastItemIndex, 'remove');
+    mutateRepeatEnableWhenItems(qItem.linkId, removedIndex, 'remove');
 
     if (updatedRepeatGroups.length === 0) {
       mutateRepeatEnableWhenItems(qItem.linkId, 0, 'add');

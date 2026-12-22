@@ -1,0 +1,173 @@
+/*
+ * Copyright 2025 Commonwealth Scientific and Industrial Research
+ * Organisation (CSIRO) ABN 41 687 119 230.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { configure, fireEvent, render, waitFor } from '@testing-library/react';
+import type { Questionnaire } from 'fhir/r4';
+import React from 'react';
+
+// react-markdown, react-dnd and react-dnd-html5-backend are ESM-only and cannot be transformed by ts-jest
+jest.mock('react-markdown', () => ({
+  __esModule: true,
+  default: (props: { children?: React.ReactNode }) => <>{props.children}</>
+}));
+jest.mock('react-dnd', () => ({
+  __esModule: true,
+  useDrop: () => [{ isOver: false, canDrop: false }, jest.fn()]
+}));
+jest.mock('react-dnd-html5-backend', () => ({
+  __esModule: true,
+  NativeTypes: { FILE: '__NATIVE_FILE__' }
+}));
+
+// nanoid is mocked to a constant globally - ids of repeat group instances must be distinct here
+jest.mock('nanoid', () => {
+  let count = 0;
+  return { nanoid: () => `id-${++count}` };
+});
+
+import SmartFormsRenderer from '../components/Renderer/SmartFormsRenderer';
+import { questionnaireStore } from '../stores';
+
+// A removed instance stays in the DOM until its exit transition ends, which is slow on a busy machine
+configure({ asyncUtilTimeout: 15000 });
+jest.setTimeout(60000);
+
+global.ResizeObserver =
+  global.ResizeObserver ||
+  class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+
+// jsdom does not implement matchMedia, required by MUI useMediaQuery
+window.matchMedia =
+  window.matchMedia ||
+  ((query: string) =>
+    ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      dispatchEvent: jest.fn()
+    }) as unknown as MediaQueryList);
+
+// See issue #2270
+const questionnaire: Questionnaire = {
+  resourceType: 'Questionnaire',
+  id: 'repeat-group-enablewhen-remove',
+  status: 'draft',
+  item: [
+    {
+      linkId: 'meds',
+      type: 'group',
+      text: 'Medications',
+      repeats: true,
+      item: [
+        { linkId: 'taking', type: 'string', text: 'Taking it now?' },
+        {
+          linkId: 'since',
+          type: 'string',
+          text: 'Since when?',
+          enableWhen: [{ question: 'taking', operator: '=', answerString: 'yes' }]
+        }
+      ]
+    }
+  ]
+};
+
+function inputs(container: HTMLElement, linkId: string) {
+  return Array.from(
+    container.querySelectorAll<HTMLInputElement>(
+      `[data-linkid="${linkId}"] input, [data-linkid="${linkId}"] textarea:not([aria-hidden])`
+    )
+  );
+}
+
+function buttons(container: HTMLElement, name: RegExp) {
+  return Array.from(container.querySelectorAll('button')).filter((button) =>
+    name.test(`${button.getAttribute('aria-label') ?? ''} ${button.textContent ?? ''}`)
+  );
+}
+
+async function answerTaking(container: HTMLElement, index: number, value: string) {
+  fireEvent.change(inputs(container, 'taking')[index], { target: { value } });
+  // The field saves its answer after a debounce
+  await waitFor(() =>
+    expect(
+      questionnaireStore.getState().enableWhenItems.repeatItems['since'].linked[0].answers[index]
+    ).toMatchObject({ valueString: value })
+  );
+}
+
+async function addItem(container: HTMLElement, expectedCount: number) {
+  fireEvent.click(buttons(container, /add item/i)[0]);
+  await waitFor(() => expect(inputs(container, 'taking')).toHaveLength(expectedCount));
+}
+
+async function removeItem(container: HTMLElement, index: number, expectedCount: number) {
+  fireEvent.click(buttons(container, /remove item/i)[index]);
+  await waitFor(() => expect(inputs(container, 'taking')).toHaveLength(expectedCount));
+}
+
+describe('enableWhen inside a repeating group after an instance is removed', () => {
+  let container: HTMLElement;
+
+  beforeEach(async () => {
+    ({ container } = render(<SmartFormsRenderer questionnaire={questionnaire} />));
+    await waitFor(() => expect(inputs(container, 'taking')).toHaveLength(1));
+  });
+
+  test('removing the first instance keeps the state of the remaining instance', async () => {
+    await answerTaking(container, 0, 'yes');
+    await waitFor(() => expect(inputs(container, 'since')).toHaveLength(1));
+    await addItem(container, 2);
+    await answerTaking(container, 1, 'no');
+
+    await removeItem(container, 0, 1);
+
+    expect(inputs(container, 'taking')[0].value).toBe('no');
+    await waitFor(() => expect(inputs(container, 'since')).toHaveLength(0));
+  });
+
+  test('an instance added after removing the last one starts without its state', async () => {
+    await answerTaking(container, 0, 'no');
+    await addItem(container, 2);
+    await answerTaking(container, 1, 'yes');
+    await waitFor(() => expect(inputs(container, 'since')).toHaveLength(1));
+
+    await removeItem(container, 1, 1);
+    await addItem(container, 2);
+
+    expect(inputs(container, 'taking')[1].value).toBe('');
+    expect(inputs(container, 'since')).toHaveLength(0);
+  });
+
+  test('removing the only instance clears its state', async () => {
+    await answerTaking(container, 0, 'yes');
+    await waitFor(() => expect(inputs(container, 'since')).toHaveLength(1));
+
+    await removeItem(container, 0, 1);
+
+    await waitFor(() => expect(inputs(container, 'taking')[0].value).toBe(''));
+    expect(inputs(container, 'since')).toHaveLength(0);
+  });
+});
