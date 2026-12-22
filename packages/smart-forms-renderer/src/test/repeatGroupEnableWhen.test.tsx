@@ -171,3 +171,55 @@ describe('enableWhen inside a repeating group after an instance is removed', () 
     expect(inputs(container, 'since')).toHaveLength(0);
   });
 });
+
+// See issue #2288
+const expressionQuestionnaire: Questionnaire = {
+  resourceType: 'Questionnaire',
+  id: 'repeat-group-enablewhenexpression-remove',
+  status: 'draft',
+  item: [
+    {
+      linkId: 'meds',
+      type: 'group',
+      text: 'Medications',
+      repeats: true,
+      item: [
+        { linkId: 'taking', type: 'string', text: 'Taking it now?' },
+        {
+          linkId: 'since',
+          type: 'string',
+          text: 'Since when?',
+          extension: [
+            {
+              url: 'http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-enableWhenExpression',
+              valueExpression: {
+                language: 'text/fhirpath',
+                expression: "%resource.item.where(linkId='taking').answer.value = 'yes'"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+};
+
+describe('enableWhenExpression inside a repeating group after an instance is removed', () => {
+  test('removing the only instance clears its state', async () => {
+    const { container } = render(<SmartFormsRenderer questionnaire={expressionQuestionnaire} />);
+    await waitFor(() => expect(inputs(container, 'taking')).toHaveLength(1));
+    expect(inputs(container, 'since')).toHaveLength(0);
+
+    fireEvent.change(inputs(container, 'taking')[0], { target: { value: 'yes' } });
+    await waitFor(() => expect(inputs(container, 'since')).toHaveLength(1));
+
+    await removeItem(container, 0, 1);
+
+    await waitFor(() => expect(inputs(container, 'taking')[0].value).toBe(''));
+    await waitFor(() => expect(inputs(container, 'since')).toHaveLength(0));
+
+    // The new instance is still evaluated against its own answers
+    fireEvent.change(inputs(container, 'taking')[0], { target: { value: 'yes' } });
+    await waitFor(() => expect(inputs(container, 'since')).toHaveLength(1));
+  });
+});

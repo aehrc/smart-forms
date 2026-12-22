@@ -162,12 +162,18 @@ function RepeatGroup(props: RepeatGroupProps) {
 
     mutateRepeatEnableWhenItems(qItem.linkId, removedIndex, 'remove');
 
-    if (updatedRepeatGroups.length === 0) {
-      mutateRepeatEnableWhenItems(qItem.linkId, 0, 'add');
+    const isOnlyInstance = updatedRepeatGroups.length === 0;
+    if (isOnlyInstance) {
       updatedRepeatGroups.push({ id: generateNewRepeatId(qItem.linkId), qrItem: null });
     }
 
     updateRepeatGroups(updatedRepeatGroups);
+
+    if (isOnlyInstance) {
+      // Must run after the response is updated, otherwise enableWhenExpressions of the blank instance
+      // are evaluated against the answers of the removed instance
+      mutateRepeatEnableWhenItems(qItem.linkId, 0, 'add');
+    }
   }
 
   function handleAddItem() {
