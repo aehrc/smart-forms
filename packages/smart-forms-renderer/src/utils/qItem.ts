@@ -62,7 +62,10 @@ export function isHiddenByEnableWhen(params: isHiddenByEnableWhensParams): boole
   }
 
   if (singleExpressions[linkId]) {
-    return !enableWhenExpressions.singleExpressions[linkId].isEnabled;
+    const { isEnabled, enabledIndexes } = singleExpressions[linkId];
+    const isEnabledInRepetition =
+      parentRepeatGroupIndex !== undefined ? enabledIndexes?.[parentRepeatGroupIndex] : undefined;
+    return !(isEnabledInRepetition ?? isEnabled);
   }
 
   return false;

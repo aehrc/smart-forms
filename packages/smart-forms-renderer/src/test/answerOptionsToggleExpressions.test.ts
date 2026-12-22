@@ -61,7 +61,7 @@ describe('answerOptionsToggleExpressions utils', () => {
           status: 'in-progress' as const,
           item: []
         },
-        initialResponseItemMap: {},
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         answerOptionsToggleExpressions: mockAnswerOptionsToggleExpressions,
         variables: {
           fhirPathVariables: {},
@@ -85,7 +85,7 @@ describe('answerOptionsToggleExpressions utils', () => {
           resourceType: 'QuestionnaireResponse' as const,
           status: 'in-progress' as const
         },
-        initialResponseItemMap: {},
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         answerOptionsToggleExpressions: {},
         variables: {
           fhirPathVariables: {},
@@ -124,7 +124,7 @@ describe('answerOptionsToggleExpressions utils', () => {
           resourceType: 'QuestionnaireResponse' as const,
           status: 'in-progress' as const
         },
-        initialResponseItemMap: {},
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         answerOptionsToggleExpressions: mockAnswerOptionsToggleExpressions,
         variables: {
           fhirPathVariables: {},
@@ -163,7 +163,7 @@ describe('answerOptionsToggleExpressions utils', () => {
           resourceType: 'QuestionnaireResponse' as const,
           status: 'in-progress' as const
         },
-        initialResponseItemMap: {},
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         answerOptionsToggleExpressions: mockAnswerOptionsToggleExpressions,
         variables: {
           fhirPathVariables: {},
@@ -202,7 +202,7 @@ describe('answerOptionsToggleExpressions utils', () => {
           resourceType: 'QuestionnaireResponse' as const,
           status: 'in-progress' as const
         },
-        initialResponseItemMap: {},
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         answerOptionsToggleExpressions: mockAnswerOptionsToggleExpressions,
         variables: {
           fhirPathVariables: {},
@@ -242,7 +242,7 @@ describe('answerOptionsToggleExpressions utils', () => {
           resourceType: 'QuestionnaireResponse' as const,
           status: 'in-progress' as const
         },
-        initialResponseItemMap: {},
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         answerOptionsToggleExpressions: mockAnswerOptionsToggleExpressions,
         variables: {
           fhirPathVariables: {},
@@ -285,7 +285,7 @@ describe('answerOptionsToggleExpressions utils', () => {
           resourceType: 'QuestionnaireResponse' as const,
           status: 'in-progress' as const
         },
-        initialResponseItemMap: {},
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         answerOptionsToggleExpressions: mockAnswerOptionsToggleExpressions,
         variables: {
           fhirPathVariables: {},

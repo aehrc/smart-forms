@@ -42,8 +42,9 @@ import dayjs from 'dayjs';
 import { updateQuestionnaireResponse } from './genericRecursive';
 import { deepEqual } from 'fast-equals';
 import type { Variables } from '../interfaces';
+import type { ItemScopes } from './itemScopes';
+import { getItemContext, getRepetitionScope } from './itemScopes';
 import type { ComputedNewAnswers } from '../interfaces/computedUpdates.interface';
-import { createQuestionnaireResponseItemMap } from './questionnaireResponseStoreUtils/updatableResponseItems';
 import { nanoid } from 'nanoid';
 import { getDecimalPrecision, getQuantityUnit } from './extensions';
 import { convertCodingsToAnswerOptions, getRelevantCodingProperties } from './choice';
@@ -53,7 +54,7 @@ import { parseAndConvertUcumQuantities } from './ucumQuantityConversion';
 
 interface EvaluateInitialCalculatedExpressionsParams {
   initialResponse: QuestionnaireResponse;
-  initialResponseItemMap: Record<string, QuestionnaireResponseItem[]>;
+  questionnaire: Questionnaire;
   calculatedExpressions: Record<string, CalculatedExpression[]>;
   variables: Variables;
   existingFhirPathContext: Record<string, any>;
@@ -108,6 +109,115 @@ function hasCalculatedValueChanged(
   );
 }
 
+/**
+ * The values of an expression that has a value per repeat group instance, for the instances whose value changed, by the
+ * same rule as `hasCalculatedValueChanged()`. An instance without a previous value is new, so it is left to
+ * `applyCalculatedExpressionValuesToNewInstances()`, unless the expression has not been evaluated before at all.
+ */
+function getChangedInstanceValues(
+  previous: CalculatedExpression | undefined,
+  current: CalculatedExpression,
+  repeats: boolean | undefined
+): Record<string, CalculatedExpression['value']> {
+  return Object.fromEntries(
+    Object.entries(current.instanceValues ?? {}).filter(([instanceId, value]) => {
+      const previousValue = previous?.instanceValues ? previous.instanceValues[instanceId] : null;
+      return (
+        previousValue !== undefined &&
+        !deepEqual(
+          getCalculatedAnswerValue(value, repeats),
+          getCalculatedAnswerValue(previousValue, repeats)
+        )
+      );
+    })
+  );
+}
+
+/**
+ * The value an expression has in a repeat group instance. Returns undefined if it has not been evaluated.
+ */
+export function getValueInInstance(
+  calcExpression: CalculatedExpression,
+  instanceId: string | null | undefined
+): CalculatedExpression['value'] {
+  if (!calcExpression.instanceValues) {
+    return calcExpression.value;
+  }
+  return instanceId ? calcExpression.instanceValues[instanceId] : undefined;
+}
+
+/**
+ * The value to show for an expression in a repeat group instance. An instance that is not in the response yet (e.g. one
+ * the user just added) shows the value for an instance without any answers.
+ */
+export function getDisplayValueInInstance(
+  calcExpression: CalculatedExpression,
+  instanceId: string | null
+): CalculatedExpression['value'] {
+  const instanceValue = getValueInInstance(calcExpression, instanceId);
+  return instanceValue === undefined ? calcExpression.value : instanceValue;
+}
+
+/**
+ * Evaluates an expression that can have a different value in each repetition of a repeating group, and saves the values
+ * into `instanceValues`. An expression whose value is the same in every repetition is left alone.
+ *
+ * @returns Whether any value changed
+ */
+async function evaluateInstanceValues(
+  linkId: string,
+  calcExpression: CalculatedExpression,
+  itemScopes: ItemScopes | undefined,
+  terminologyServerUrl: string
+): Promise<boolean> {
+  const scope = getRepetitionScope(itemScopes, linkId, calcExpression.expression);
+  if (!scope) {
+    return false;
+  }
+
+  const instanceValues: Record<string, CalculatedExpression['value']> = {};
+  for (const { id, context } of scope.repetitions) {
+    if (!id) {
+      continue;
+    }
+
+    try {
+      const result = await handleFhirPathResult(
+        fhirpath.evaluate({}, calcExpression.expression, context, fhirpath_r4_model, {
+          async: true,
+          terminologyUrl: terminologyServerUrl
+        })
+      );
+      instanceValues[id] = getCalculatedExpressionResult(calcExpression.from, result) ?? null;
+    } catch (e) {
+      console.warn(e.message, `LinkId: ${linkId}\nExpression: ${calcExpression.expression}`);
+      instanceValues[id] = calcExpression.instanceValues?.[id] ?? null;
+    }
+  }
+
+  if (deepEqual(calcExpression.instanceValues, instanceValues)) {
+    return false;
+  }
+  calcExpression.instanceValues = instanceValues;
+  return true;
+}
+
+/**
+ * The context to evaluate the single `value` of an expression with. If the expression also has a value per repetition,
+ * `value` is for a repetition that is not in the response yet, i.e. one without any answers.
+ */
+function getSingleValueContext(
+  linkId: string,
+  calcExpression: CalculatedExpression,
+  itemScopes: ItemScopes | undefined,
+  rootContext: Record<string, any>
+): Record<string, any> {
+  return (
+    getRepetitionScope(itemScopes, linkId, calcExpression.expression)?.blankContext ??
+    getItemContext(itemScopes, linkId, rootContext)
+  );
+}
+
 export async function evaluateInitialCalculatedExpressions(
   params: EvaluateInitialCalculatedExpressionsParams
 ): Promise<{
@@ -117,7 +227,7 @@ export async function evaluateInitialCalculatedExpressions(
 }> {
   const {
     initialResponse,
-    initialResponseItemMap,
+    questionnaire,
     calculatedExpressions,
     variables,
     existingFhirPathContext,
@@ -148,13 +258,13 @@ export async function evaluateInitialCalculatedExpressions(
 
   const fhirPathEvalResult = await createFhirPathContext(
     initialResponse,
-    initialResponseItemMap,
+    questionnaire,
     variables,
     existingFhirPathContext,
     fhirPathTerminologyCache,
     terminologyServerUrl
   );
-  const updatedFhirPathContext = fhirPathEvalResult.fhirPathContext;
+  const { fhirPathContext: updatedFhirPathContext, itemScopes } = fhirPathEvalResult;
   fhirPathTerminologyCache = fhirPathEvalResult.fhirPathTerminologyCache;
 
   for (const linkId in initialCalculatedExpressions) {
@@ -165,11 +275,13 @@ export async function evaluateInitialCalculatedExpressions(
         continue;
       }
 
+      await evaluateInstanceValues(linkId, calcExpression, itemScopes, terminologyServerUrl);
+
       try {
         const fhirPathResult = fhirpath.evaluate(
           {},
           calcExpression.expression,
-          updatedFhirPathContext,
+          getSingleValueContext(linkId, calcExpression, itemScopes, updatedFhirPathContext),
           fhirpath_r4_model,
           {
             async: true,
@@ -225,7 +337,8 @@ export async function evaluateCalculatedExpressionsFhirPath(
   fhirPathContext: Record<string, any>,
   fhirPathTerminologyCache: Record<string, any>,
   calculatedExpressions: Record<string, CalculatedExpression[]>,
-  terminologyServerUrl: string
+  terminologyServerUrl: string,
+  itemScopes?: ItemScopes
 ): Promise<{
   calculatedExpsIsUpdated: boolean;
   updatedCalculatedExpressions: Record<string, CalculatedExpression[]>;
@@ -245,11 +358,15 @@ export async function evaluateCalculatedExpressionsFhirPath(
         continue;
       }
 
+      if (await evaluateInstanceValues(linkId, calcExpression, itemScopes, terminologyServerUrl)) {
+        isUpdated = true;
+      }
+
       try {
         const fhirPathResult = fhirpath.evaluate(
           {},
           calcExpression.expression,
-          fhirPathContext,
+          getSingleValueContext(linkId, calcExpression, itemScopes, fhirPathContext),
           fhirpath_r4_model,
           {
             async: true,
@@ -342,11 +459,31 @@ export async function applyCalculatedExpressionValuesToResponse(
   for (const [linkId, calculatedExpressionWithValue] of Object.entries(
     calculatedExpressionsWithValues
   )) {
+    const repeats = questionnaireItemMap[linkId]?.repeats;
+    const calcExpressionFromItem = calculatedExpressionWithValue.find(
+      (calcExpression) => calcExpression.from === 'item'
+    );
+    if (calcExpressionFromItem?.instanceValues) {
+      const changedInstanceValues = getChangedInstanceValues(
+        previousCalculatedExpressions[linkId]?.find(
+          (calcExpression) => calcExpression.from === 'item'
+        ),
+        calcExpressionFromItem,
+        repeats
+      );
+      if (Object.keys(changedInstanceValues).length > 0) {
+        diffCalculatedExpressions[linkId] = [
+          { ...calcExpressionFromItem, instanceValues: changedInstanceValues }
+        ];
+      }
+      continue;
+    }
+
     if (
       hasCalculatedValueChanged(
         previousCalculatedExpressions[linkId],
         calculatedExpressionWithValue,
-        questionnaireItemMap[linkId]?.repeats
+        repeats
       )
     ) {
       diffCalculatedExpressions[linkId] = calculatedExpressionWithValue;
@@ -378,12 +515,14 @@ export async function applyCalculatedExpressionValuesToResponse(
  * @param qItem - The current QuestionnaireItem being processed.
  * @param qrItemOrItems - The corresponding QuestionnaireResponseItem, or array for repeating groups, or null if not present.
  * @param calculatedExpressions - A mapping from linkId to array of CalculatedExpression objects to be applied.
+ * @param parentInstanceId - The id of the innermost repeat group instance that qItem is in, if any.
  * @returns The updated QuestionnaireResponseItem, array (for repeating groups), or null if none were updated.
  */
 function applyCalculatedExpressionValuesRecursive(
   qItem: QuestionnaireItem,
   qrItemOrItems: QuestionnaireResponseItem | QuestionnaireResponseItem[] | null,
-  calculatedExpressions: Record<string, CalculatedExpression[]>
+  calculatedExpressions: Record<string, CalculatedExpression[]>,
+  parentInstanceId?: string
 ): QuestionnaireResponseItem | QuestionnaireResponseItem[] | null {
   // For repeat groups, apply to each instance separately so every instance keeps its own child items.
   // Calculations never create instances - an instance is only in the response once the user has
@@ -407,6 +546,8 @@ function applyCalculatedExpressionValuesRecursive(
   }
 
   let qrItem = qrItemOrItems;
+  const instanceId =
+    qItem.type === 'group' && qItem.repeats ? (qrItem?.id ?? undefined) : parentInstanceId;
   const childQItems = qItem.item;
   if (childQItems && childQItems.length > 0) {
     const childQrItems = qrItem?.item ?? [];
@@ -421,7 +562,8 @@ function applyCalculatedExpressionValuesRecursive(
       const updatedChildQRItemOrItems = applyCalculatedExpressionValuesRecursive(
         childQItem,
         childQRItemOrItems ?? null,
-        calculatedExpressions
+        calculatedExpressions,
+        instanceId
       );
 
       // Update QR items in repeating group
@@ -456,10 +598,20 @@ function applyCalculatedExpressionValuesRecursive(
       }
     }
 
-    return applyCalculatedExpressionValuesInNonLeafItem(qItem, qrItem, calculatedExpressions);
+    return applyCalculatedExpressionValuesInNonLeafItem(
+      qItem,
+      qrItem,
+      calculatedExpressions,
+      instanceId
+    );
   }
 
-  return applyCalculatedExpressionValuesInLeafItem(qItem, qrItem, calculatedExpressions);
+  return applyCalculatedExpressionValuesInLeafItem(
+    qItem,
+    qrItem,
+    calculatedExpressions,
+    instanceId
+  );
 }
 
 /**
@@ -475,22 +627,26 @@ function applyCalculatedExpressionValuesRecursive(
  *
  * @param qItem - The `QuestionnaireItem` for which to obtain the calculated answer.
  * @param calculatedExpressions - A mapping from `linkId` to array of `CalculatedExpression` objects to be applied.
+ * @param instanceId - The id of the innermost repeat group instance that the item is in, if any.
  * @returns A constructed `QuestionnaireResponseItem`, or `undefined` if no valid expression or answer exists.
  */
 function constructItemFromCalculatedExpression(
   qItem: QuestionnaireItem,
-  calculatedExpressions: Record<string, CalculatedExpression[]>
+  calculatedExpressions: Record<string, CalculatedExpression[]>,
+  instanceId: string | undefined
 ): QuestionnaireResponseItem | undefined {
   const calcExpressionFromItem = calculatedExpressions[qItem.linkId]?.find(
     (calcExpression) => calcExpression.from === 'item'
   );
 
   // No calcExpressionFromItem or calcExpressionFromItem.value is undefined, return undefined (do not change existing QR item)
-  if (!calcExpressionFromItem || calcExpressionFromItem.value === undefined) {
+  const calculatedValue =
+    calcExpressionFromItem && getValueInInstance(calcExpressionFromItem, instanceId);
+  if (calculatedValue === undefined) {
     return;
   }
   const generatedAnswerKey = generateCalculatedExpressionsAnswerKey(qItem.linkId);
-  const value = getCalculatedAnswerValue(calcExpressionFromItem.value, qItem.repeats);
+  const value = getCalculatedAnswerValue(calculatedValue, qItem.repeats);
 
   // calcExpressionFromItem.value is null, return empty item
   if (value === null) {
@@ -521,11 +677,13 @@ function constructItemFromCalculatedExpression(
 function applyCalculatedExpressionValuesInNonLeafItem(
   qItem: QuestionnaireItem,
   qrItem: QuestionnaireResponseItem | null,
-  calculatedExpressions: Record<string, CalculatedExpression[]>
+  calculatedExpressions: Record<string, CalculatedExpression[]>,
+  instanceId: string | undefined
 ): QuestionnaireResponseItem | null {
   const constructedItemFromCalculatedExpression = constructItemFromCalculatedExpression(
     qItem,
-    calculatedExpressions
+    calculatedExpressions,
+    instanceId
   );
 
   // If no constructed item, return previous item if it exists
@@ -544,11 +702,13 @@ function applyCalculatedExpressionValuesInNonLeafItem(
 function applyCalculatedExpressionValuesInLeafItem(
   qItem: QuestionnaireItem,
   qrItem: QuestionnaireResponseItem | null,
-  calculatedExpressions: Record<string, CalculatedExpression[]>
+  calculatedExpressions: Record<string, CalculatedExpression[]>,
+  instanceId: string | undefined
 ): QuestionnaireResponseItem | null {
   const constructedItemFromCalculatedExpression = constructItemFromCalculatedExpression(
     qItem,
-    calculatedExpressions
+    calculatedExpressions,
+    instanceId
   );
 
   // If no constructed item, return previous item if it exists
@@ -849,22 +1009,16 @@ export async function processCalculatedExpressions(
     iterationCount++;
     hasChanges = false;
 
-    // Create updated response item map for current iteration
-    const currentResponseItemMap = createQuestionnaireResponseItemMap(
-      questionnaire,
-      currentResponse
-    );
-
     // Create updated FHIRPath context for current iteration
     const fhirPathEvalResult = await createFhirPathContext(
       currentResponse,
-      currentResponseItemMap,
+      questionnaire,
       variables,
       existingFhirPathContext,
       existingFhirPathTerminologyCache,
       defaultTerminologyServerUrl
     );
-    const { fhirPathContext: updatedFhirPathContext } = fhirPathEvalResult;
+    const { fhirPathContext: updatedFhirPathContext, itemScopes } = fhirPathEvalResult;
 
     // Evaluate calculated expressions with current context
     const { calculatedExpsIsUpdated, updatedCalculatedExpressions } =
@@ -872,7 +1026,8 @@ export async function processCalculatedExpressions(
         updatedFhirPathContext,
         existingFhirPathTerminologyCache,
         currentCalculatedExpressions,
-        defaultTerminologyServerUrl
+        defaultTerminologyServerUrl,
+        itemScopes
       );
     currentCalculatedExpressions = updatedCalculatedExpressions;
 
@@ -985,16 +1140,20 @@ export async function applyCalculatedExpressionValuesToNewInstances(
           if (instance.id && calculatedLinkIds.length > 0) {
             const linkIdsToFill: string[] = [];
             for (const linkId of calculatedLinkIds) {
+              const calcExpression = getCalcExpressionFromItem(linkId);
+              const value = calcExpression && getValueInInstance(calcExpression, instance.id);
+              if (value === undefined) {
+                continue;
+              }
+
               (seenInstanceIds[linkId] ??= []).push(instance.id);
 
-              const appliedInstanceIds = getCalcExpressionFromItem(linkId)?.appliedInstanceIds;
-              if (appliedInstanceIds?.includes(instance.id)) {
+              if (calcExpression?.appliedInstanceIds?.includes(instance.id)) {
                 continue;
               }
 
               (newlyAppliedInstanceIds[linkId] ??= []).push(instance.id);
-              const hasValue = getCalcExpressionFromItem(linkId)?.value !== null;
-              if (hasValue && !qrItemContainsLinkId(instance, linkId)) {
+              if (value !== null && !qrItemContainsLinkId(instance, linkId)) {
                 linkIdsToFill.push(linkId);
               }
             }
@@ -1109,12 +1268,17 @@ export function getChangedInstanceCalculatedLinkIds(
   }
   collect(repeatGroupQItem.item ?? []);
 
-  return getInstanceCalculatedLinkIds(repeatGroupQItem).filter((linkId) =>
-    hasCalculatedValueChanged(
-      previousCalculatedExpressions[linkId],
-      currentCalculatedExpressions[linkId],
-      descendantQItems.get(linkId)?.repeats
-    )
+  return getInstanceCalculatedLinkIds(repeatGroupQItem).filter(
+    (linkId) =>
+      // An expression with a value per instance is only evaluated for the instances in the response
+      !currentCalculatedExpressions[linkId]?.some(
+        (calcExpression) => calcExpression.from === 'item' && calcExpression.instanceValues
+      ) &&
+      hasCalculatedValueChanged(
+        previousCalculatedExpressions[linkId],
+        currentCalculatedExpressions[linkId],
+        descendantQItems.get(linkId)?.repeats
+      )
   );
 }
 

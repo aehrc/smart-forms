@@ -44,10 +44,20 @@ import { emptyResponse } from './emptyResource';
 import { createReferenceContextTuple, createResourceContextTuple } from './createContextTuples';
 
 /**
- * Creates a comprehensive FHIRPath evaluation context for questionnaire population operations.
- * This context includes launch contexts, resolved FHIR resources, and evaluated variables that can be referenced
- * in FHIRPath expressions throughout the questionnaire. It handles both direct resource contexts and reference-based
- * contexts that need to be fetched from external FHIR servers during the population process.
+ * Results of the x-fhir-query variables declared on items: linkId -> variable name -> fetched resource.
+ * A result is undefined if it could not be fetched.
+ */
+export type ItemQueryResults = Map<string, Record<string, FhirResource | undefined>>;
+
+/**
+ * Creates the root FHIRPath evaluation context for questionnaire population operations.
+ * This context includes launch contexts, resolved FHIR resources, and evaluated questionnaire-level variables that can
+ * be referenced in FHIRPath expressions throughout the questionnaire. It handles both direct resource contexts and
+ * reference-based contexts that need to be fetched from external FHIR servers during the population process.
+ * Names declared on items are not part of it, see createQuestionnaireScopes().
+ *
+ * @param itemQueryResults - Filled with the results of x-fhir-query variables declared on items. They are only visible
+ * to the item that declares them and its descendants.
  */
 export async function createFhirPathContext(
   parameters: InputParameters,
@@ -55,8 +65,14 @@ export async function createFhirPathContext(
   fetchResourceCallback: FetchResourceCallback,
   fetchResourceRequestConfig: FetchResourceRequestConfig,
   issues: OperationOutcomeIssue[],
-  fetchTerminologyRequestConfig?: FetchTerminologyRequestConfig
+  fetchTerminologyRequestConfig?: FetchTerminologyRequestConfig,
+  itemQueryResults: ItemQueryResults = new Map()
 ): Promise<Record<string, any>> {
+  const { linkIdsByContext, alsoOnRoot, duplicates } = matchItemQueryVariables(
+    questionnaire,
+    getReferenceContexts(parameters)
+  );
+
   const { launchContexts, updatedReferenceContexts, updatedContainedBatchContexts } =
     await replaceFhirPathEmbeddings(
       parameters,
@@ -80,13 +96,30 @@ export async function createFhirPathContext(
       containedBatchContext.part[1].resource;
   }
 
+  // A query declared on items is saved for those items. It is only saved for the whole form if the root declares it too.
+  const contextMapsByContext = new Map<ReferenceContext, Record<string, any>[]>();
+  for (const [referenceContext, linkIds] of linkIdsByContext) {
+    const name = referenceContext.part[0].valueString;
+    const contextMaps: Record<string, any>[] = linkIds.map((linkId) => {
+      const itemResults = itemQueryResults.get(linkId) ?? {};
+      itemResults[name] = undefined;
+      itemQueryResults.set(linkId, itemResults);
+      return itemResults;
+    });
+    if (alsoOnRoot.has(referenceContext)) {
+      contextMaps.push(fhirPathContext);
+    }
+    contextMapsByContext.set(referenceContext, contextMaps);
+  }
+
   // Resolve and populate reference context resources into contextMap
   await populateReferenceContextsIntoContextMap(
-    updatedReferenceContexts,
+    updatedReferenceContexts.filter((referenceContext) => !duplicates.has(referenceContext)),
     fhirPathContext,
     fetchResourceCallback,
     fetchResourceRequestConfig,
-    issues
+    issues,
+    contextMapsByContext
   );
 
   // Resolve and populate contained batch resources into contextMap
@@ -98,9 +131,9 @@ export async function createFhirPathContext(
     issues
   );
 
-  // Extract and evaluate FHIRPath variables
-  await extractAndEvaluateFhirPathVariables(
-    questionnaire,
+  // Evaluate questionnaire-level FHIRPath variables
+  await evaluateFhirPathVariables(
+    getFhirPathVariables(questionnaire.extension ?? []),
     fhirPathContext,
     issues,
     fetchTerminologyRequestConfig,
@@ -111,114 +144,72 @@ export async function createFhirPathContext(
 }
 
 /**
- * Extracts and evaluates all FHIRPath variables defined in a questionnaire at both questionnaire and item levels.
- * FHIRPath variables allow questionnaires to define reusable expressions that can be referenced throughout
- * the form using %variableName syntax. This function processes variable extensions and makes their evaluated
- * results available in the FHIRPath context for use in other expressions like initialExpression or calculatedExpression.
+ * Finds the reference contexts that are the x-fhir-query variables of items, by matching their name and query.
+ * Must be called before FHIRPath embeddings are replaced, because replacing them changes the queries.
+ * A name and query supplied more than once maps to the first reference context only, so it is fetched once.
  */
-export async function extractAndEvaluateFhirPathVariables(
+export function matchItemQueryVariables(
   questionnaire: Questionnaire,
-  fhirPathContext: Record<string, any>,
-  issues: OperationOutcomeIssue[],
-  fetchTerminologyRequestConfig?: FetchTerminologyRequestConfig,
-  fetchResourceRequestConfig?: FetchResourceRequestConfig
-) {
-  // Extract and evaluate FHIRPath variables from questionnaire-level
-  const questionnaireLevelVariables = getFhirPathVariables(questionnaire.extension ?? []);
-  await evaluateFhirPathVariables(
-    questionnaireLevelVariables,
-    fhirPathContext,
-    issues,
-    fetchTerminologyRequestConfig,
-    fetchResourceRequestConfig
+  referenceContexts: ReferenceContext[]
+): {
+  linkIdsByContext: Map<ReferenceContext, string[]>;
+  alsoOnRoot: Set<ReferenceContext>;
+  duplicates: Set<ReferenceContext>;
+} {
+  const linkIdsByQuery = new Map<string, string[]>();
+  const getKey = (name?: string, query?: string) => JSON.stringify([name, query]);
+
+  function visitItem(item: QuestionnaireItem) {
+    for (const variable of getVariables(item.extension ?? [], 'application/x-fhir-query')) {
+      const key = getKey(variable.name, variable.expression);
+      linkIdsByQuery.set(key, [...(linkIdsByQuery.get(key) ?? []), item.linkId]);
+    }
+    item.item?.forEach(visitItem);
+  }
+  questionnaire.item?.forEach(visitItem);
+
+  const rootKeys = new Set(
+    getVariables(questionnaire.extension ?? [], 'application/x-fhir-query').map((variable) =>
+      getKey(variable.name, variable.expression)
+    )
   );
 
-  // Extract and evaluate FHIRPath variables from item-level
-  let itemLevelVariables: Record<string, any> = {};
-  itemLevelVariables = extractItemLevelFhirPathVariables(questionnaire, itemLevelVariables);
-  if (Object.keys(itemLevelVariables).length > 0) {
-    for (const [, variables] of Object.entries(itemLevelVariables)) {
-      await evaluateFhirPathVariables(
-        variables,
-        fhirPathContext,
-        issues,
-        fetchTerminologyRequestConfig,
-        fetchResourceRequestConfig
-      );
+  const linkIdsByContext = new Map<ReferenceContext, string[]>();
+  const alsoOnRoot = new Set<ReferenceContext>();
+  const duplicates = new Set<ReferenceContext>();
+  const matchedKeys = new Set<string>();
+  for (const referenceContext of referenceContexts) {
+    const key = getKey(
+      referenceContext.part[0].valueString,
+      referenceContext.part[1].valueReference.reference
+    );
+    const linkIds = linkIdsByQuery.get(key);
+    if (!linkIds) {
+      continue;
     }
-  }
-}
 
-/**
- * Recursively extracts FHIRPath variable definitions from questionnaire items at all nesting levels.
- * This function traverses the questionnaire's hierarchical structure to find variable extensions defined
- * on individual items, which allows for item-specific variables that can be used in expressions within
- * that item's scope or by other items that reference them.
- */
-export function extractItemLevelFhirPathVariables(
-  questionnaire: Questionnaire,
-  variables: Record<string, Expression[]>
-): Record<string, Expression[]> {
-  if (!questionnaire.item || questionnaire.item.length === 0) {
-    return variables;
-  }
+    if (matchedKeys.has(key)) {
+      duplicates.add(referenceContext);
+      continue;
+    }
 
-  for (const topLevelItem of questionnaire.item) {
-    const isRepeatGroup = !!topLevelItem.repeats && topLevelItem.type === 'group';
-    extractItemLevelFhirPathVariablesRecursive({
-      item: topLevelItem,
-      variables,
-      parentRepeatGroupLinkId: isRepeatGroup ? topLevelItem.linkId : undefined
-    });
-  }
-
-  return variables;
-}
-
-interface ExtractItemLevelFhirPathVariablesRecursiveParams {
-  item: QuestionnaireItem;
-  variables: Record<string, Expression[]>;
-  parentRepeatGroupLinkId?: string;
-}
-
-/**
- * Recursively processes a single questionnaire item and its children to extract FHIRPath variable definitions.
- * This helper function handles the recursive traversal logic for extractItemLevelFhirPathVariables,
- * properly tracking parent repeat group context and ensuring variables are extracted from all
- * nested items regardless of the questionnaire's structural complexity.
- */
-export function extractItemLevelFhirPathVariablesRecursive(
-  params: ExtractItemLevelFhirPathVariablesRecursiveParams
-) {
-  const { item, variables, parentRepeatGroupLinkId } = params;
-
-  const items = item.item;
-  const isRepeatGroup = !!item.repeats && item.type === 'group';
-  if (items && items.length > 0) {
-    // iterate through items of item recursively
-    for (const childItem of items) {
-      extractItemLevelFhirPathVariablesRecursive({
-        ...params,
-        item: childItem,
-        parentRepeatGroupLinkId: isRepeatGroup ? item.linkId : parentRepeatGroupLinkId
-      });
+    matchedKeys.add(key);
+    linkIdsByContext.set(referenceContext, linkIds);
+    if (rootKeys.has(key)) {
+      alsoOnRoot.add(referenceContext);
     }
   }
 
-  if (item.extension) {
-    variables[item.linkId] = getFhirPathVariables(item.extension);
-  }
-
-  return {
-    variables
-  };
+  return { linkIdsByContext, alsoOnRoot, duplicates };
 }
 
 /**
  * Evaluates an array of FHIRPath variable expressions and adds their results to the FHIRPath context.
  * Each variable's expression is evaluated against the current context and the result is stored
  * using the variable's name, making it available for reference in other FHIRPath expressions
- * throughout the questionnaire using %variableName syntax.
+ * in the scope of that context using %variableName syntax.
+ *
+ * @returns true if every variable was evaluated without an error
  */
 export async function evaluateFhirPathVariables(
   variables: Expression[],
@@ -226,10 +217,12 @@ export async function evaluateFhirPathVariables(
   issues: OperationOutcomeIssue[],
   fetchTerminologyRequestConfig?: FetchTerminologyRequestConfig,
   fetchResourceRequestConfig?: FetchResourceRequestConfig
-) {
+): Promise<boolean> {
   if (variables.length === 0) {
-    return;
+    return true;
   }
+
+  let allEvaluated = true;
 
   const terminologyServerUrl = fetchTerminologyRequestConfig?.terminologyServerUrl ?? null;
   const fhirServerUrl = fetchResourceRequestConfig?.sourceServerUrl ?? null;
@@ -253,25 +246,35 @@ export async function evaluateFhirPathVariables(
       } catch (e) {
         // e is not thrown as an Error type in fhirpath.js, so we can't use `if (e instanceof Error)` here
         console.warn(
-          `SDC-Populate Error: fhirpath evaluation for Questionnaire-level FHIRPath variable ${variable.expression} failed. Details below:` +
+          `SDC-Populate Error: fhirpath evaluation for FHIRPath variable ${variable.expression} failed. Details below:` +
             e
         );
         issues.push(createInvalidWarningIssue(String(e)));
+        allEvaluated = false;
       }
     }
   }
+
+  return allEvaluated;
 }
 
 /**
  * Get fhirpath variables from an array of extensions
  */
 export function getFhirPathVariables(extensions: Extension[]): Expression[] {
+  return getVariables(extensions, 'text/fhirpath');
+}
+
+function getVariables(
+  extensions: Extension[],
+  language: 'text/fhirpath' | 'application/x-fhir-query'
+): Expression[] {
   return (
     extensions
       .filter(
         (extension) =>
           extension.url === 'http://hl7.org/fhir/StructureDefinition/variable' &&
-          extension.valueExpression?.language === 'text/fhirpath'
+          extension.valueExpression?.language === language
       )
       // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
       .map((extension) => extension.valueExpression!)
@@ -283,13 +286,16 @@ export function getFhirPathVariables(extensions: Extension[]): Expression[] {
  * Reference contexts contain URLs or references to FHIR resources that need to be retrieved from
  * external servers before they can be used in FHIRPath expressions. This function handles the
  * asynchronous fetching process and populates the context map with the resolved resources.
+ *
+ * @param contextMapsByContext - Reference contexts to save into other context maps instead of contextMap
  */
 export async function populateReferenceContextsIntoContextMap(
   referenceContexts: ReferenceContext[],
   contextMap: Record<string, any>,
   fetchResourceCallback: FetchResourceCallback,
   fetchResourceRequestConfig: FetchResourceRequestConfig,
-  issues: OperationOutcomeIssue[]
+  issues: OperationOutcomeIssue[],
+  contextMapsByContext?: Map<ReferenceContext, Record<string, any>[]>
 ) {
   // Get promises from context references
   let referenceContextTuples = referenceContexts.map((referenceContext) =>
@@ -361,7 +367,9 @@ export async function populateReferenceContextsIntoContextMap(
     // Add resource to contextMap
     const contextName = referenceContext.part[0].valueString;
     if (contextName) {
-      contextMap[contextName] = resource;
+      for (const targetMap of contextMapsByContext?.get(referenceContext) ?? [contextMap]) {
+        targetMap[contextName] = resource;
+      }
     }
   }
 }
@@ -482,6 +490,12 @@ export function responseDataIsFhirResource(responseData: any): responseData is F
   );
 }
 
+function getReferenceContexts(parameters: InputParameters): ReferenceContext[] {
+  return parameters.parameter.filter(
+    (param) => isContextParameter(param) && param.part && !!param.part[1].valueReference?.reference
+  ) as ReferenceContext[];
+}
+
 /**
  * Processes and evaluates FHIRPath embeddings found in context references and batch contexts.
  * FHIRPath embeddings use {{%expression}} syntax within URLs and references to create dynamic
@@ -506,9 +520,7 @@ export async function replaceFhirPathEmbeddings(
       param.part[1].resource?.resourceType !== 'Bundle'
   ) as ResourceContext[];
 
-  const referenceContexts = parameters.parameter.filter(
-    (param) => isContextParameter(param) && param.part && !!param.part[1].valueReference?.reference
-  ) as ReferenceContext[];
+  const referenceContexts = getReferenceContexts(parameters);
 
   // Get and transform context references which references contained batchs into a separate array
   const containedBatchContexts: ResourceContext[] = getContainedBatchContexts(

@@ -114,10 +114,8 @@ describe('readPopulationExpressions - itemPopulationContext', () => {
   });
 
   it('should still register the itemPopulationContext', () => {
-    expect(itemPopulationContexts['ConditionRepeat']).toBeDefined();
-    expect(itemPopulationContexts['ConditionRepeat'].expression).toEqual(
-      '%Condition.entry.resource'
-    );
+    expect(itemPopulationContexts['repeat-group']).toBeDefined();
+    expect(itemPopulationContexts['repeat-group'].expression).toEqual('%Condition.entry.resource');
   });
 });
 
@@ -171,8 +169,8 @@ describe('readPopulationExpressions - non-repeating itemPopulationContext', () =
   });
 
   it('registers the itemPopulationContext', () => {
-    expect(itemPopulationContexts['AllergyCtx']).toBeDefined();
-    expect(itemPopulationContexts['AllergyCtx'].expression).toEqual(
+    expect(itemPopulationContexts['allergy-group']).toBeDefined();
+    expect(itemPopulationContexts['allergy-group'].expression).toEqual(
       '%AllergyBundle.entry.resource'
     );
   });

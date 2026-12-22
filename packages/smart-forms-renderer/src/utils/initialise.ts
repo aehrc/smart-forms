@@ -32,7 +32,6 @@ import type { Pages } from '../interfaces/page.interface';
 import { assignPopulatedAnswersToEnableWhen } from './enableWhen';
 import type { CalculatedExpression } from '../interfaces/calculatedExpression.interface';
 import { evaluateInitialCalculatedExpressions } from './calculatedExpression';
-import { createQuestionnaireResponseItemMap } from './questionnaireResponseStoreUtils/updatableResponseItems';
 import { readQuestionnaireResponse } from './genericRecursive';
 import { getQrItemsIndex, mapQItemsIndex } from './mapItem';
 import type { TargetConstraint } from '../interfaces/targetConstraint.interface';
@@ -370,10 +369,6 @@ export async function initialiseFormFromResponse(params: initialFormFromResponse
   } = params;
   let { fhirPathTerminologyCache } = params;
 
-  const initialResponseItemMap = createQuestionnaireResponseItemMap(
-    sourceQuestionnaire,
-    questionnaireResponse
-  );
   let updatedFhirPathContext = {};
 
   const { initialisedItems, linkedQuestions } = assignPopulatedAnswersToEnableWhen(
@@ -384,7 +379,7 @@ export async function initialiseFormFromResponse(params: initialFormFromResponse
   // Initialise target constraints
   const evaluateInitialTargetConstraintsResult = await evaluateInitialTargetConstraints({
     initialResponse: questionnaireResponse,
-    initialResponseItemMap: initialResponseItemMap,
+    questionnaire: sourceQuestionnaire,
     targetConstraints: targetConstraints,
     variables: variables,
     existingFhirPathContext: fhirPathContext,
@@ -398,7 +393,7 @@ export async function initialiseFormFromResponse(params: initialFormFromResponse
   const evaluateInitialAnswerOptionsToggleExpressionsResult =
     await evaluateInitialAnswerOptionsToggleExpressions({
       initialResponse: questionnaireResponse,
-      initialResponseItemMap: initialResponseItemMap,
+      questionnaire: sourceQuestionnaire,
       answerOptionsToggleExpressions: answerOptionsToggleExpressions,
       variables: variables,
       existingFhirPathContext: fhirPathContext,
@@ -413,7 +408,7 @@ export async function initialiseFormFromResponse(params: initialFormFromResponse
   // Initialise dynamicValueSets
   const evaluateInitialDynamicValueSetsResult = await evaluateInitialDynamicValueSets({
     initialResponse: questionnaireResponse,
-    initialResponseItemMap: initialResponseItemMap,
+    questionnaire: sourceQuestionnaire,
     processedValueSets: processedValueSets,
     variables: variables,
     existingFhirPathContext: fhirPathContext,
@@ -426,7 +421,7 @@ export async function initialiseFormFromResponse(params: initialFormFromResponse
   // Initialise enableWhenExpressions
   const evaluateInitialEnableWhenExpressionsResult = await evaluateInitialEnableWhenExpressions({
     initialResponse: questionnaireResponse,
-    initialResponseItemMap: initialResponseItemMap,
+    questionnaire: sourceQuestionnaire,
     enableWhenExpressions: enableWhenExpressions,
     variables: variables,
     existingFhirPathContext: fhirPathContext,
@@ -439,7 +434,7 @@ export async function initialiseFormFromResponse(params: initialFormFromResponse
   // Initialise calculatedExpressions
   const evaluateInitialCalculatedExpressionsResult = await evaluateInitialCalculatedExpressions({
     initialResponse: questionnaireResponse,
-    initialResponseItemMap: initialResponseItemMap,
+    questionnaire: sourceQuestionnaire,
     calculatedExpressions: calculatedExpressions,
     variables: variables,
     existingFhirPathContext: fhirPathContext,

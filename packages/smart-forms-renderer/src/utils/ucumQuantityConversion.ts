@@ -121,6 +121,28 @@ export async function parseAndConvertUcumQuantities(
       continue;
     }
 
+    // Convert the value of each repeat group instance through the same scalar conversion path. The expression is copied,
+    // so the evaluated values can still be compared with the next evaluation.
+    if (calcExpression.instanceValues) {
+      const convertedValues = await Promise.all(
+        Object.entries(calcExpression.instanceValues).map(async ([instanceId, value]) => {
+          const converted = await parseAndConvertUcumQuantities(
+            { [linkId]: [{ ...calcExpression, value, instanceValues: undefined }] },
+            questionnaireItemMap,
+            itemPreferredTerminologyServers,
+            defaultTerminologyServerUrl
+          );
+          return [instanceId, converted[linkId][0].value];
+        })
+      );
+      diffCalculatedExpressions[linkId] = calcExpressions.map((exp) =>
+        exp === calcExpression
+          ? { ...exp, instanceValues: Object.fromEntries(convertedValues) }
+          : exp
+      );
+      continue;
+    }
+
     // Convert collection members through the same scalar conversion path.
     if (Array.isArray(calcExpression.value)) {
       calcExpression.value = await Promise.all(

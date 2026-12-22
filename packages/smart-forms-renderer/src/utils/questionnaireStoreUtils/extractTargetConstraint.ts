@@ -91,6 +91,7 @@ function extractTargetConstraintsFromItems(
         // Record the item's own linkId so the error surfaces on the correct field.
         // readTargetConstraintLocationLinkIds will override this if a location is provided.
         targetConstraint.linkId = item.linkId;
+        targetConstraint.declaredOnLinkId = item.linkId;
         targetConstraints[targetConstraint.key] = targetConstraint;
       }
     }

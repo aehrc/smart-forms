@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import type { Questionnaire, QuestionnaireResponse, QuestionnaireResponseItem } from 'fhir/r4';
+import type { Questionnaire, QuestionnaireResponse } from 'fhir/r4';
 import {
   cacheTerminologyResult,
   createFhirPathContext,
@@ -26,10 +26,12 @@ import fhirpath from 'fhirpath';
 import fhirpath_r4_model from 'fhirpath/fhir-context/r4';
 import type { TargetConstraint } from '../interfaces/targetConstraint.interface';
 import type { Variables } from '../interfaces';
+import type { ItemScopes } from './itemScopes';
+import { getItemContext, getRepetitionScope } from './itemScopes';
 
 interface EvaluateInitialTargetConstraintsParams {
   initialResponse: QuestionnaireResponse;
-  initialResponseItemMap: Record<string, QuestionnaireResponseItem[]>;
+  questionnaire: Questionnaire;
   targetConstraints: Record<string, TargetConstraint>;
   variables: Variables;
   existingFhirPathContext: Record<string, any>;
@@ -46,7 +48,7 @@ export async function evaluateInitialTargetConstraints(
 }> {
   const {
     initialResponse,
-    initialResponseItemMap,
+    questionnaire,
     targetConstraints,
     variables,
     existingFhirPathContext,
@@ -56,13 +58,13 @@ export async function evaluateInitialTargetConstraints(
 
   const fhirPathEvalResult = await createFhirPathContext(
     initialResponse,
-    initialResponseItemMap,
+    questionnaire,
     variables,
     existingFhirPathContext,
     fhirPathTerminologyCache,
     terminologyServerUrl
   );
-  const updatedFhirPathContext = fhirPathEvalResult.fhirPathContext;
+  const { fhirPathContext: updatedFhirPathContext, itemScopes } = fhirPathEvalResult;
   fhirPathTerminologyCache = fhirPathEvalResult.fhirPathTerminologyCache;
 
   for (const key in targetConstraints) {
@@ -77,17 +79,13 @@ export async function evaluateInitialTargetConstraints(
     }
 
     try {
-      const fhirPathResult = fhirpath.evaluate(
-        {},
+      const { result, isAsync } = await evaluateTargetConstraint(
+        targetConstraints[key],
         expression,
         updatedFhirPathContext,
-        fhirpath_r4_model,
-        {
-          async: true,
-          terminologyUrl: terminologyServerUrl
-        }
+        terminologyServerUrl,
+        itemScopes
       );
-      const result = await handleFhirPathResult(fhirPathResult);
 
       // Update targetConstraints if length of result array > 0
       // Per FHIR spec, constraint expressions evaluate to true when the constraint is *met* (valid), so isInvalid = !result
@@ -107,7 +105,7 @@ export async function evaluateInitialTargetConstraints(
       }
 
       // If fhirPathResult is an async terminology call, cache the result
-      if (fhirPathResult instanceof Promise) {
+      if (isAsync) {
         cacheTerminologyResult(expression, result, fhirPathTerminologyCache);
       }
     } catch (e) {
@@ -122,11 +120,50 @@ export async function evaluateInitialTargetConstraints(
   };
 }
 
+/**
+ * Evaluates a constraint in the scope of the item that declares it.
+ * A constraint has one result, so if it can differ between the repetitions of a repeating group, the result is that of
+ * the first repetition that violates it, or of the last repetition if none do.
+ */
+async function evaluateTargetConstraint(
+  targetConstraint: TargetConstraint,
+  expression: string,
+  rootContext: Record<string, any>,
+  terminologyServerUrl: string,
+  itemScopes: ItemScopes | undefined
+): Promise<{ result: any[]; isAsync: boolean }> {
+  const linkId = targetConstraint.declaredOnLinkId;
+  const repetitions = getRepetitionScope(itemScopes, linkId, expression)?.repetitions ?? [];
+  const contexts =
+    repetitions.length > 0
+      ? repetitions.map(({ context }) => context)
+      : [getItemContext(itemScopes, linkId, rootContext)];
+
+  let result: any[] = [];
+  let isAsync = false;
+  for (const context of contexts) {
+    const fhirPathResult = fhirpath.evaluate({}, expression, context, fhirpath_r4_model, {
+      async: true,
+      terminologyUrl: terminologyServerUrl
+    });
+    isAsync = fhirPathResult instanceof Promise;
+    result = await handleFhirPathResult(fhirPathResult);
+
+    const isViolated = result.length > 0 ? result[0] === false : expression.includes('intersect');
+    if (isViolated) {
+      break;
+    }
+  }
+
+  return { result, isAsync };
+}
+
 export async function evaluateTargetConstraints(
   fhirPathContext: Record<string, any>,
   fhirPathTerminologyCache: Record<string, any>,
   targetConstraints: Record<string, TargetConstraint>,
-  terminologyServerUrl: string
+  terminologyServerUrl: string,
+  itemScopes?: ItemScopes
 ): Promise<{
   isUpdated: boolean;
   updatedTargetConstraints: Record<string, TargetConstraint>;
@@ -144,11 +181,13 @@ export async function evaluateTargetConstraints(
     }
 
     try {
-      const fhirPathResult = fhirpath.evaluate({}, expression, fhirPathContext, fhirpath_r4_model, {
-        async: true,
-        terminologyUrl: terminologyServerUrl
-      });
-      const result = await handleFhirPathResult(fhirPathResult);
+      const { result, isAsync } = await evaluateTargetConstraint(
+        targetConstraints[key],
+        expression,
+        fhirPathContext,
+        terminologyServerUrl,
+        itemScopes
+      );
 
       // Update targetConstraints if length of result array > 0
       // Per FHIR spec, constraint expressions evaluate to true when the constraint is *met* (valid), so isInvalid = !result
@@ -171,7 +210,7 @@ export async function evaluateTargetConstraints(
       }
 
       // If fhirPathResult is an async terminology call, cache the result
-      if (fhirPathResult instanceof Promise) {
+      if (isAsync) {
         cacheTerminologyResult(expression, result, fhirPathTerminologyCache);
       }
     } catch (e) {

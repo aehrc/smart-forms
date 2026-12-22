@@ -91,8 +91,6 @@ describe('targetConstraint', () => {
         item: []
       };
 
-      const mockInitialResponseItemMap: Record<string, QuestionnaireResponseItem[]> = {};
-
       const mockTargetConstraints: Record<string, TargetConstraint> = {
         'constraint-1': createMockTargetConstraint('constraint-1', 'age >= 0', false),
         'constraint-2': createMockTargetConstraint(
@@ -113,7 +111,7 @@ describe('targetConstraint', () => {
 
       const params = {
         initialResponse: mockInitialResponse,
-        initialResponseItemMap: mockInitialResponseItemMap,
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         targetConstraints: mockTargetConstraints,
         variables: mockVariables,
         existingFhirPathContext,
@@ -122,6 +120,7 @@ describe('targetConstraint', () => {
       };
 
       mockCreateFhirPathContext.mockResolvedValue({
+        itemScopes: new Map(),
         fhirPathContext: { updated: 'context' },
         fhirPathTerminologyCache: {}
       });
@@ -138,7 +137,7 @@ describe('targetConstraint', () => {
 
       expect(mockCreateFhirPathContext).toHaveBeenCalledWith(
         mockInitialResponse,
-        mockInitialResponseItemMap,
+        { resourceType: 'Questionnaire' as const, status: 'active' as const },
         mockVariables,
         existingFhirPathContext,
         fhirPathTerminologyCache,
@@ -176,7 +175,7 @@ describe('targetConstraint', () => {
 
       const params = {
         initialResponse: {} as QuestionnaireResponse,
-        initialResponseItemMap: {},
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         targetConstraints: mockTargetConstraints,
         variables: { fhirPathVariables: {}, xFhirQueryVariables: {} },
         existingFhirPathContext: {},
@@ -185,6 +184,7 @@ describe('targetConstraint', () => {
       };
 
       mockCreateFhirPathContext.mockResolvedValue({
+        itemScopes: new Map(),
         fhirPathContext: {},
         fhirPathTerminologyCache: {}
       });
@@ -202,7 +202,7 @@ describe('targetConstraint', () => {
 
       const params = {
         initialResponse: {} as QuestionnaireResponse,
-        initialResponseItemMap: {},
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         targetConstraints: mockTargetConstraints,
         variables: { fhirPathVariables: {}, xFhirQueryVariables: {} },
         existingFhirPathContext: {},
@@ -211,6 +211,7 @@ describe('targetConstraint', () => {
       };
 
       mockCreateFhirPathContext.mockResolvedValue({
+        itemScopes: new Map(),
         fhirPathContext: {},
         fhirPathTerminologyCache: { true: [true] }
       });
@@ -228,7 +229,7 @@ describe('targetConstraint', () => {
 
       const params = {
         initialResponse: {} as QuestionnaireResponse,
-        initialResponseItemMap: {},
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         targetConstraints: mockTargetConstraints,
         variables: { fhirPathVariables: {}, xFhirQueryVariables: {} },
         existingFhirPathContext: {},
@@ -237,6 +238,7 @@ describe('targetConstraint', () => {
       };
 
       mockCreateFhirPathContext.mockResolvedValue({
+        itemScopes: new Map(),
         fhirPathContext: {},
         fhirPathTerminologyCache: {}
       });
@@ -262,7 +264,7 @@ describe('targetConstraint', () => {
 
       const params = {
         initialResponse: {} as QuestionnaireResponse,
-        initialResponseItemMap: {},
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         targetConstraints: mockTargetConstraints,
         variables: { fhirPathVariables: {}, xFhirQueryVariables: {} },
         existingFhirPathContext: {},
@@ -271,6 +273,7 @@ describe('targetConstraint', () => {
       };
 
       mockCreateFhirPathContext.mockResolvedValue({
+        itemScopes: new Map(),
         fhirPathContext: {},
         fhirPathTerminologyCache: {}
       });
@@ -294,7 +297,7 @@ describe('targetConstraint', () => {
 
       const params = {
         initialResponse: {} as QuestionnaireResponse,
-        initialResponseItemMap: {},
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         targetConstraints: mockTargetConstraints,
         variables: { fhirPathVariables: {}, xFhirQueryVariables: {} },
         existingFhirPathContext: {},
@@ -303,6 +306,7 @@ describe('targetConstraint', () => {
       };
 
       mockCreateFhirPathContext.mockResolvedValue({
+        itemScopes: new Map(),
         fhirPathContext: {},
         fhirPathTerminologyCache: {}
       });
@@ -327,7 +331,7 @@ describe('targetConstraint', () => {
 
       const params = {
         initialResponse: {} as QuestionnaireResponse,
-        initialResponseItemMap: {},
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         targetConstraints: mockTargetConstraints,
         variables: { fhirPathVariables: {}, xFhirQueryVariables: {} },
         existingFhirPathContext: {},
@@ -336,6 +340,7 @@ describe('targetConstraint', () => {
       };
 
       mockCreateFhirPathContext.mockResolvedValue({
+        itemScopes: new Map(),
         fhirPathContext: {},
         fhirPathTerminologyCache: {}
       });
@@ -367,7 +372,7 @@ describe('targetConstraint', () => {
 
       const params = {
         initialResponse: {} as QuestionnaireResponse,
-        initialResponseItemMap: {},
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         targetConstraints: mockTargetConstraints,
         variables: { fhirPathVariables: {}, xFhirQueryVariables: {} },
         existingFhirPathContext: {},
@@ -376,6 +381,7 @@ describe('targetConstraint', () => {
       };
 
       mockCreateFhirPathContext.mockResolvedValue({
+        itemScopes: new Map(),
         fhirPathContext: {},
         fhirPathTerminologyCache: {}
       });
@@ -399,7 +405,7 @@ describe('targetConstraint', () => {
 
       const params = {
         initialResponse: {} as QuestionnaireResponse,
-        initialResponseItemMap: {},
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         targetConstraints: mockTargetConstraints,
         variables: { fhirPathVariables: {}, xFhirQueryVariables: {} },
         existingFhirPathContext: {},
@@ -408,6 +414,7 @@ describe('targetConstraint', () => {
       };
 
       mockCreateFhirPathContext.mockResolvedValue({
+        itemScopes: new Map(),
         fhirPathContext: {},
         fhirPathTerminologyCache: {}
       });

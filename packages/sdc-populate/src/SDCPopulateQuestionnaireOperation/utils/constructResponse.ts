@@ -50,6 +50,8 @@ import type {
 import { handleFhirPathResult } from './createFhirPathContext';
 import { TERMINOLOGY_SERVER_URL } from '../../globals';
 import { getDisplayName } from './humanName';
+import type { QuestionnaireScopes } from './itemScopes';
+import { evaluateItemVariables, getItemScope } from './itemScopes';
 
 // Required by checkIsDateTime() and convertDateTimeToDate() for strict parsing against a list of
 // accepted formats. Without this plugin, dayjs ignores the format argument and falls back to a
@@ -63,7 +65,7 @@ dayjs.extend(customParseFormat);
  * @param questionnaire - The questionnaire resource to construct a response from
  * @param subject - A subject reference to form the subject within the response
  * @param populationExpressions - expressions used for pre-population i.e. initialExpressions, itemPopulationContexts
- * @param fhirPathContext - A FHIRContext object to be used for FHIRPath evaluation
+ * @param scopes - The names visible to each item, to be used for FHIRPath evaluation
  * @param user - An optional FHIR resource representing the user to form the questionnaireResponse.author property
  * @param encounter - An optional encounter resource to form the questionnaireResponse.encounter property
  * @param fetchTerminologyCallback - An optional callback function to fetch terminology resources
@@ -76,7 +78,7 @@ export async function constructResponse(
   questionnaire: Questionnaire,
   subject: Reference,
   populationExpressions: PopulationExpressions,
-  fhirPathContext: Record<string, any>,
+  scopes: QuestionnaireScopes,
   user?: FhirResource,
   encounter?: Encounter,
   fetchTerminologyCallback?: FetchTerminologyCallback,
@@ -116,7 +118,7 @@ export async function constructResponse(
       },
       qContainedResources: containedResources,
       populationExpressions,
-      fhirPathContext,
+      scopes,
       valueSetPromises,
       answerOptions,
       containedValueSets,
@@ -201,7 +203,7 @@ interface ConstructResponseItemRecursiveParams {
   qrItem: QuestionnaireResponseItem;
   qContainedResources: FhirResource[];
   populationExpressions: PopulationExpressions;
-  fhirPathContext: Record<string, any>;
+  scopes: QuestionnaireScopes;
   valueSetPromises: Record<string, ValueSetPromise>;
   answerOptions: Record<string, QuestionnaireItemAnswerOption[]>;
   containedValueSets: Record<string, ValueSet>;
@@ -224,7 +226,7 @@ async function constructResponseItemRecursive(
     qrItem,
     qContainedResources,
     populationExpressions,
-    fhirPathContext,
+    scopes,
     valueSetPromises,
     answerOptions,
     containedValueSets,
@@ -247,7 +249,7 @@ async function constructResponseItemRecursive(
         qItem,
         qContainedResources,
         populationExpressions,
-        fhirPathContext,
+        scopes,
         valueSetPromises,
         answerOptions,
         containedValueSets,
@@ -265,7 +267,7 @@ async function constructResponseItemRecursive(
         qrItem,
         qContainedResources,
         populationExpressions,
-        fhirPathContext,
+        scopes,
         valueSetPromises,
         answerOptions,
         containedValueSets,
@@ -605,7 +607,7 @@ async function constructRepeatGroupInstances(
   qRepeatGroupParent: QuestionnaireItem,
   qContainedResources: FhirResource[],
   populationExpressions: PopulationExpressions,
-  fhirPathContext: Record<string, any>,
+  scopes: QuestionnaireScopes,
   valueSetPromises: Record<string, ValueSetPromise>,
   answerOptions: Record<string, QuestionnaireItemAnswerOption[]>,
   containedValueSets: Record<string, ValueSet>,
@@ -626,12 +628,18 @@ async function constructRepeatGroupInstances(
   // Look in child items to relate back to the itemPopulationContext being used
   let itemPopulationContextExpression: string | undefined;
   let itemPopulationContext: ItemPopulationContext | undefined;
+  const groupScope = getItemScope(scopes, qRepeatGroupParent.linkId);
+  const ownItemPopulationContext = itemPopulationContexts[qRepeatGroupParent.linkId];
   for (const childItem of qRepeatGroupParent.item) {
     const expression = getInitialExpression(childItem)?.expression;
     if (!expression) continue;
 
     const contextName = getItemPopulationContextName(expression);
-    const context = contextName ? itemPopulationContexts[contextName] : undefined;
+    const contextLinkId = groupScope.populationContextLinkIds[contextName];
+    const context = contextLinkId ? itemPopulationContexts[contextLinkId] : undefined;
+
+    // If the group declares its own itemPopulationContext, only that one creates its instances
+    if (ownItemPopulationContext && context !== ownItemPopulationContext) continue;
 
     if (context && context.value) {
       itemPopulationContextExpression = expression;
@@ -643,25 +651,6 @@ async function constructRepeatGroupInstances(
   // No itemPopulationContext is found, return an empty array
   if (!itemPopulationContextExpression || !itemPopulationContext || !itemPopulationContext.value) {
     return [];
-  }
-
-  // Look for itemPopulationContexts which uses the parent itemPopulationContext
-  const associatedItemPopulationContexts: Record<string, ItemPopulationContext> = {};
-  for (const name in itemPopulationContexts) {
-    const lookupItemPopulationContext = itemPopulationContexts[name];
-    if (lookupItemPopulationContext) {
-      const itemPopulationContextName = getItemPopulationContextName(
-        lookupItemPopulationContext.expression
-      );
-
-      if (
-        itemPopulationContextName ===
-        getItemPopulationContextName(lookupItemPopulationContext.expression)
-      ) {
-        associatedItemPopulationContexts[lookupItemPopulationContext.linkId] =
-          lookupItemPopulationContext;
-      }
-    }
   }
 
   const itemPopulationContextValues = itemPopulationContext.value;
@@ -679,17 +668,26 @@ async function constructRepeatGroupInstances(
       // so that expressions are evaluated per-item against the scoped context, not the global one
       const childInitialExpression = getInitialExpression(childItem);
       if (childInitialExpression?.expression) {
-        // Allow child items consuming itemPopulationContext to access renderer-wide variables via fhirPathContext
-        const fhirPathContextWithItemPopulationContext = {
-          ...fhirPathContext,
-          [itemPopulationContext.name]: [itemPopulationContextValue]
-        };
+        // The child item sees this instance's itemPopulationContext value, and everything else in the group's scope.
+        // Its own variables are evaluated again because they can read that value. Their errors were already reported
+        // when the scopes were created.
+        const { context: instanceContext } = await evaluateItemVariables(
+          childItem,
+          {
+            ...groupScope.context,
+            [itemPopulationContext.name]: [itemPopulationContextValue]
+          },
+          scopes.itemQueryResults,
+          [],
+          fetchTerminologyRequestConfig,
+          fetchResourceRequestConfig
+        );
 
         try {
           const fhirPathResult = fhirpath.evaluate(
             {},
             childInitialExpression.expression,
-            fhirPathContextWithItemPopulationContext,
+            instanceContext,
             fhirpath_r4_model,
             {
               async: true,
@@ -731,7 +729,7 @@ async function constructRepeatGroupInstances(
       }
 
       // Populate answers from associated itemPopulationContexts
-      const associatedItemPopulationContext = associatedItemPopulationContexts[childItem.linkId];
+      const associatedItemPopulationContext = itemPopulationContexts[childItem.linkId];
       if (associatedItemPopulationContext) {
         const newQrItem = await constructResponseItemRecursive({
           qItem: childItem,
@@ -743,10 +741,10 @@ async function constructRepeatGroupInstances(
           populationExpressions: {
             initialExpressions,
             itemPopulationContexts: {
-              [associatedItemPopulationContext.name]: associatedItemPopulationContext
+              [associatedItemPopulationContext.linkId]: associatedItemPopulationContext
             }
           },
-          fhirPathContext,
+          scopes,
           valueSetPromises,
           answerOptions,
           containedValueSets,

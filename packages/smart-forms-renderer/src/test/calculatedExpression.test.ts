@@ -64,6 +64,7 @@ describe('calculatedExpression utils', () => {
 
     // Default mock implementations
     mockCreateFhirPathContext.mockResolvedValue({
+      itemScopes: new Map(),
       fhirPathContext: { questionnaire: {}, questionnaireResponse: {} },
       fhirPathTerminologyCache: {}
     });
@@ -160,7 +161,7 @@ describe('calculatedExpression utils', () => {
           resourceType: 'QuestionnaireResponse' as const,
           status: 'in-progress' as const
         },
-        initialResponseItemMap: {},
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         calculatedExpressions: {},
         variables: {
           fhirPathVariables: {},
@@ -190,15 +191,7 @@ describe('calculatedExpression utils', () => {
             }
           ]
         },
-        initialResponseItemMap: {
-          'test-item': [
-            {
-              linkId: 'test-item',
-              text: 'Test Item',
-              answer: [{ valueString: 'test' }]
-            }
-          ]
-        },
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         calculatedExpressions: {},
         variables: {
           fhirPathVariables: {},
@@ -241,15 +234,7 @@ describe('calculatedExpression utils', () => {
             }
           ]
         },
-        initialResponseItemMap: {
-          'test-item': [
-            {
-              linkId: 'test-item',
-              text: 'Test Item',
-              answer: [{ valueString: 'test' }]
-            }
-          ]
-        },
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         calculatedExpressions,
         variables: {
           fhirPathVariables: {},
@@ -288,15 +273,7 @@ describe('calculatedExpression utils', () => {
             }
           ]
         },
-        initialResponseItemMap: {
-          'test-item': [
-            {
-              linkId: 'test-item',
-              text: 'Test Item',
-              answer: [{ valueString: 'test' }]
-            }
-          ]
-        },
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         calculatedExpressions,
         variables: {
           fhirPathVariables: {},
@@ -343,15 +320,7 @@ describe('calculatedExpression utils', () => {
             }
           ]
         },
-        initialResponseItemMap: {
-          'test-item': [
-            {
-              linkId: 'test-item',
-              text: 'Test Item',
-              answer: [{ valueString: 'test' }]
-            }
-          ]
-        },
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         calculatedExpressions,
         variables: {
           fhirPathVariables: {},
@@ -399,15 +368,7 @@ describe('calculatedExpression utils', () => {
             }
           ]
         },
-        initialResponseItemMap: {
-          'test-item': [
-            {
-              linkId: 'test-item',
-              text: 'Test Item',
-              answer: [{ valueString: 'test' }]
-            }
-          ]
-        },
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         calculatedExpressions,
         variables: {
           fhirPathVariables: {},
@@ -435,6 +396,7 @@ describe('calculatedExpression utils', () => {
       };
 
       mockCreateFhirPathContext.mockResolvedValue({
+        itemScopes: new Map(),
         fhirPathContext: {
           questionnaire: {},
           questionnaireResponse: {},
@@ -458,15 +420,7 @@ describe('calculatedExpression utils', () => {
             }
           ]
         },
-        initialResponseItemMap: {
-          'test-item': [
-            {
-              linkId: 'test-item',
-              text: 'Test Item',
-              answer: [{ valueString: 'test' }]
-            }
-          ]
-        },
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         calculatedExpressions,
         variables: {
           fhirPathVariables: {
@@ -518,15 +472,7 @@ describe('calculatedExpression utils', () => {
             }
           ]
         },
-        initialResponseItemMap: {
-          'nested-item': [
-            {
-              linkId: 'nested-item',
-              text: 'Nested Item',
-              answer: [{ valueBoolean: true }]
-            }
-          ]
-        },
+        questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
         calculatedExpressions,
         variables: {
           fhirPathVariables: {},
@@ -1240,7 +1186,7 @@ describe('calculated expression collections', () => {
   it('preserves all initial collection answers, with scalar labels and non-repeating fields', async () => {
     const result = await evaluateInitialCalculatedExpressions({
       initialResponse: initial,
-      initialResponseItemMap: { values: initial.item! },
+      questionnaire: { resourceType: 'Questionnaire' as const, status: 'active' as const },
       calculatedExpressions: expression("'alpha' | 'beta'"),
       variables: { fhirPathVariables: {}, xFhirQueryVariables: {} },
       existingFhirPathContext: {},

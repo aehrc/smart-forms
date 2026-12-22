@@ -47,7 +47,6 @@ import { emptyQuestionnaire, emptyResponse } from '../utils/emptyResource';
 import { mutateRepeatEnableWhenExpressionInstances } from '../utils/enableWhenExpression';
 import { evaluateOtherExpressions } from '../utils/fhirpath';
 import { initialiseFormFromResponse } from '../utils/initialise';
-import { createQuestionnaireResponseItemMap } from '../utils/questionnaireResponseStoreUtils/updatableResponseItems';
 import { insertCompleteAnswerOptionsIntoQuestionnaire } from '../utils/questionnaireStoreUtils/insertAnswerOptions';
 import { readTargetConstraintLocationLinkIds } from '../utils/targetConstraint';
 import { questionnaireResponseStore } from './questionnaireResponseStore';
@@ -84,7 +83,7 @@ import { assignRepeatIds } from '../utils/assignRepeatIds';
  * @property enableWhenExpressions - EnableWhenExpressions object containing enableWhen expressions
  * @property processedValueSets - Key-value pair of (pre-)processed value set codings `Record<valueSetUrl, ProcessedValueSet>`
  * @property cachedValueSetCodings - Key-value pair of cached value set codings `Record<valueSetUrl, codings>`
- * @property fhirPathContext - Key-value pair of evaluated FHIRPath values `Record<variable name, evaluated value(s)>`
+ * @property fhirPathContext - Key-value pair of evaluated FHIRPath values visible to the whole form `Record<variable name, evaluated value(s)>`. Variables declared on items are not included, because items can use the same name for different values.
  * @property fhirPathTerminologyCache - Key-value pair of cached FHIRPath Terminology results `Record<cacheKey, cached terminology result>`
  * @property additionalContext - Key-value pair of additional/pre-populated FHIRPath values `Record<variable/launchContext/sourceQueries batch name, evaluated value(s)>`
  * @property qItemOverrideComponents - Key-value pair of React component overrides for Questionnaire Items via linkId `Record<linkId, React component>`
@@ -414,7 +413,7 @@ export const questionnaireStore = createStore<QuestionnaireStoreType>()((set, ge
     const { updatedEnableWhenExpressions, isUpdated } =
       await mutateRepeatEnableWhenExpressionInstances({
         questionnaireResponse: questionnaireResponseStore.getState().updatableResponse,
-        questionnaireResponseItemMap: questionnaireResponseStore.getState().updatableResponseItems,
+        questionnaire: get().sourceQuestionnaire,
         variables: get().variables,
         existingFhirPathContext: get().fhirPathContext,
         fhirPathTerminologyCache: get().fhirPathTerminologyCache,
@@ -548,10 +547,6 @@ export const questionnaireStore = createStore<QuestionnaireStoreType>()((set, ge
     updateResponse(lastUpdatedResponse, isInitialUpdate);
 
     // Step 2: Evaluate other expressions
-    const updatedResponseItemMap = createQuestionnaireResponseItemMap(
-      sourceQuestionnaire,
-      lastUpdatedResponse
-    );
     const {
       updatedFhirPathContext,
       updatedFhirPathTerminologyCache,
@@ -562,7 +557,7 @@ export const questionnaireStore = createStore<QuestionnaireStoreType>()((set, ge
       computedQRItemUpdates
     } = await evaluateOtherExpressions(
       lastUpdatedResponse,
-      updatedResponseItemMap,
+      sourceQuestionnaire,
       variables,
       fhirPathContext,
       fhirPathTerminologyCache,

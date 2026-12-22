@@ -27,20 +27,27 @@ import {
 } from '../utils/fhirpath';
 import {
   BMICalculationExistingFhirPathContext,
-  BMICalculationItemMap,
   BMICalculationResultingFhirPathContext,
   BMICalculationVariables,
   QRBMICalculation
 } from './data/fhirpath-bmi-calculation-data';
-import type { Expression, QuestionnaireResponse, QuestionnaireResponseItem } from 'fhir/r4';
+import type { Expression, Questionnaire, QuestionnaireResponse } from 'fhir/r4';
 import type { Variables } from '../interfaces';
 
 describe('createFhirPathContext', () => {
   const questionnaireResponse: QuestionnaireResponse = QRBMICalculation;
-  const questionnaireResponseItemMap: Record<string, QuestionnaireResponseItem[]> =
-    BMICalculationItemMap;
+  const questionnaire: Questionnaire = {
+    resourceType: 'Questionnaire',
+    status: 'active',
+    item: [{ linkId: 'bmi-calculation', type: 'group' }]
+  };
   const variables: Variables = BMICalculationVariables;
-  const existingFhirPathContext: Record<string, any> = BMICalculationExistingFhirPathContext;
+  // The fixture also has the values of item variables, which are no longer kept in the context of the whole form
+  const {
+    height: _height,
+    weight: _weight,
+    ...existingFhirPathContext
+  }: Record<string, any> = BMICalculationExistingFhirPathContext;
   const existingFhirPathTerminologyCache: Record<string, any> = {};
   const terminologyServerUrl = 'https://example.com/terminology/fhir';
 
@@ -49,7 +56,7 @@ describe('createFhirPathContext', () => {
   it('creates a FHIR Path context with correct resources and variables', async () => {
     const result = await createFhirPathContext(
       questionnaireResponse,
-      questionnaireResponseItemMap,
+      questionnaire,
       variables,
       existingFhirPathContext,
       existingFhirPathTerminologyCache,
@@ -65,20 +72,22 @@ describe('createFhirPathContext', () => {
     expect(outputFhirPathContext.resource).toEqual(questionnaireResponse);
     expect(outputFhirPathContext.rootResource).toEqual(questionnaireResponse);
 
-    // Check that output FHIRPath context matches the expected resulting FHIRPath context
-    expect(outputFhirPathContext).toStrictEqual(resultingFhirPathContext);
-
-    // Verify that fhirPathContext contains evaluated variables and their values
-    expect(outputFhirPathContext).toHaveProperty('height');
-    expect(outputFhirPathContext).toHaveProperty('weight');
-    expect(outputFhirPathContext.height).toEqual([163]);
-    expect(outputFhirPathContext.weight).toEqual([77.3]);
+    // Item variables are in the scope of the item that declares them, not in the context of the whole form
+    const { height, weight, ...rootContext } = resultingFhirPathContext;
+    expect(outputFhirPathContext).toStrictEqual(rootContext);
+    expect(result.itemScopes.get('bmi-calculation')?.context).toStrictEqual({
+      ...rootContext,
+      height,
+      weight
+    });
+    expect(height).toEqual([163]);
+    expect(weight).toEqual([77.3]);
   });
 
-  it('processes empty questionnaireResponseItemMap gracefully', async () => {
+  it('processes a questionnaire without items gracefully', async () => {
     const result = await createFhirPathContext(
       questionnaireResponse,
-      {},
+      { resourceType: 'Questionnaire', status: 'active' },
       variables,
       {},
       {},

@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import type { QuestionnaireResponse, QuestionnaireResponseItem } from 'fhir/r4';
+import type { Questionnaire, QuestionnaireResponse } from 'fhir/r4';
 import {
   cacheTerminologyResult,
   createFhirPathContext,
@@ -23,6 +23,7 @@ import {
   isExpressionCached
 } from './fhirpath';
 import fhirpath from 'fhirpath';
+import { deepEqual } from 'fast-equals';
 import fhirpath_r4_model from 'fhirpath/fhir-context/r4';
 import type {
   EnableWhenExpressions,
@@ -30,10 +31,12 @@ import type {
   EnableWhenSingleExpression
 } from '../interfaces/enableWhen.interface';
 import type { Variables } from '../interfaces';
+import type { ItemScopes } from './itemScopes';
+import { getItemContext, getRepetitionScope } from './itemScopes';
 
 interface EvaluateInitialEnableWhenExpressionsParams {
   initialResponse: QuestionnaireResponse;
-  initialResponseItemMap: Record<string, QuestionnaireResponseItem[]>;
+  questionnaire: Questionnaire;
   enableWhenExpressions: EnableWhenExpressions;
   variables: Variables;
   existingFhirPathContext: Record<string, any>;
@@ -50,7 +53,7 @@ export async function evaluateInitialEnableWhenExpressions(
 }> {
   const {
     initialResponse,
-    initialResponseItemMap,
+    questionnaire,
     enableWhenExpressions,
     variables,
     existingFhirPathContext,
@@ -63,26 +66,28 @@ export async function evaluateInitialEnableWhenExpressions(
   };
   const fhirPathEvalResult = await createFhirPathContext(
     initialResponse,
-    initialResponseItemMap,
+    questionnaire,
     variables,
     existingFhirPathContext,
     fhirPathTerminologyCache,
     terminologyServerUrl
   );
-  const updatedFhirPathContext = fhirPathEvalResult.fhirPathContext;
+  const { fhirPathContext: updatedFhirPathContext, itemScopes } = fhirPathEvalResult;
   fhirPathTerminologyCache = fhirPathEvalResult.fhirPathTerminologyCache;
 
   const initialEnableWhenSingleExpressions = await evaluateEnableWhenSingleExpressions(
     initialEnableWhenExpressions.singleExpressions,
     updatedFhirPathContext,
     fhirPathTerminologyCache,
-    terminologyServerUrl
+    terminologyServerUrl,
+    itemScopes
   );
 
   const initialEnableWhenRepeatExpressions = await evaluateEnableWhenRepeatExpressions(
     initialEnableWhenExpressions.repeatExpressions,
     updatedFhirPathContext,
-    terminologyServerUrl
+    terminologyServerUrl,
+    itemScopes
   );
 
   return {
@@ -99,7 +104,8 @@ async function evaluateEnableWhenSingleExpressions(
   enableWhenSingleExpressions: Record<string, EnableWhenSingleExpression>,
   updatedFhirPathContext: Record<string, any>,
   fhirPathTerminologyCache: Record<string, any>,
-  terminologyServerUrl: string
+  terminologyServerUrl: string,
+  itemScopes: ItemScopes | undefined
 ): Promise<{
   updatedExpressions: Record<string, EnableWhenSingleExpression>;
   isUpdated: boolean;
@@ -113,11 +119,40 @@ async function evaluateEnableWhenSingleExpressions(
       continue;
     }
 
+    // Evaluate each repetition of a repeating group if its result can differ. isEnabled is then the result for a
+    // repetition without any answers, which is not in the response yet.
+    // enabledIndexes can't tell apart the instances of a nested repeating group, so those share one result.
+    const itemRepetitionScope = getRepetitionScope(itemScopes, linkId, expression);
+    const repetitionScope = itemRepetitionScope?.isInNestedRepeatGroup ? null : itemRepetitionScope;
+    if (repetitionScope) {
+      const previousIndexes = enableWhenSingleExpressions[linkId].enabledIndexes;
+      const enabledIndexes: boolean[] = [];
+      for (const [index, { context }] of repetitionScope.repetitions.entries()) {
+        try {
+          const result = await handleFhirPathResult(
+            fhirpath.evaluate({}, expression, context, fhirpath_r4_model, {
+              async: true,
+              terminologyUrl: terminologyServerUrl
+            })
+          );
+          enabledIndexes.push(result[0] === true);
+        } catch (e) {
+          console.warn(e.message, `LinkId: ${linkId}\nExpression: ${expression}`);
+          enabledIndexes.push(previousIndexes?.[index] ?? false);
+        }
+      }
+
+      if (!deepEqual(previousIndexes, enabledIndexes)) {
+        enableWhenSingleExpressions[linkId].enabledIndexes = enabledIndexes;
+        isUpdated = true;
+      }
+    }
+
     try {
       const fhirPathResult = fhirpath.evaluate(
         {},
         expression,
-        updatedFhirPathContext,
+        repetitionScope?.blankContext ?? getItemContext(itemScopes, linkId, updatedFhirPathContext),
         fhirpath_r4_model,
         {
           async: true,
@@ -187,7 +222,8 @@ async function getNumOfEnableWhenExpressionItemInstances(
 async function evaluateEnableWhenRepeatExpressions(
   enableWhenRepeatExpressions: Record<string, EnableWhenRepeatExpression>,
   fhirPathContext: Record<string, any>,
-  terminologyServerUrl: string
+  terminologyServerUrl: string,
+  itemScopes: ItemScopes | undefined
 ): Promise<{
   updatedExpressions: Record<string, EnableWhenRepeatExpression>;
   isUpdated: boolean;
@@ -214,7 +250,7 @@ async function evaluateEnableWhenRepeatExpressions(
     for (let i = 0; i < numOfInstances; i++) {
       const { isEnabled, isUpdated } = await evaluateEnableWhenRepeatExpressionInstance(
         linkId,
-        fhirPathContext,
+        getRepetitionContext(itemScopes, linkId, i, fhirPathContext),
         enableWhenExpression,
         lastLinkIdIndex,
         i,
@@ -230,6 +266,16 @@ async function evaluateEnableWhenRepeatExpressions(
   }
 
   return { updatedExpressions: enableWhenRepeatExpressions, isUpdated: aggregatedUpdated };
+}
+
+function getRepetitionContext(
+  itemScopes: ItemScopes | undefined,
+  linkId: string,
+  index: number,
+  rootContext: Record<string, any>
+): Record<string, any> {
+  const scope = itemScopes?.get(linkId);
+  return scope?.repetitions?.[index]?.context ?? scope?.blankContext ?? rootContext;
 }
 
 export async function evaluateEnableWhenRepeatExpressionInstance(
@@ -293,7 +339,8 @@ export async function evaluateEnableWhenExpressions(
   fhirPathContext: Record<string, any>,
   fhirPathTerminologyCache: Record<string, any>,
   enableWhenExpressions: EnableWhenExpressions,
-  terminologyServerUrl: string
+  terminologyServerUrl: string,
+  itemScopes?: ItemScopes
 ): Promise<{
   isUpdated: boolean;
   updatedEnableWhenExpressions: EnableWhenExpressions;
@@ -306,13 +353,15 @@ export async function evaluateEnableWhenExpressions(
     updatedEnableWhenExpressions.singleExpressions,
     fhirPathContext,
     fhirPathTerminologyCache,
-    terminologyServerUrl
+    terminologyServerUrl,
+    itemScopes
   );
 
   const updatedEnableWhenRepeatExpressions = await evaluateEnableWhenRepeatExpressions(
     updatedEnableWhenExpressions.repeatExpressions,
     fhirPathContext,
-    terminologyServerUrl
+    terminologyServerUrl,
+    itemScopes
   );
 
   const isUpdated =
@@ -329,7 +378,7 @@ export async function evaluateEnableWhenExpressions(
 
 interface MutateRepeatEnableWhenExpressionInstancesParams {
   questionnaireResponse: QuestionnaireResponse;
-  questionnaireResponseItemMap: Record<string, QuestionnaireResponseItem[]>;
+  questionnaire: Questionnaire;
   variables: Variables;
   existingFhirPathContext: Record<string, any>;
   fhirPathTerminologyCache: Record<string, any>;
@@ -345,7 +394,7 @@ export async function mutateRepeatEnableWhenExpressionInstances(
 ): Promise<{ updatedEnableWhenExpressions: EnableWhenExpressions; isUpdated: boolean }> {
   const {
     questionnaireResponse,
-    questionnaireResponseItemMap,
+    questionnaire,
     variables,
     fhirPathTerminologyCache,
     existingFhirPathContext,
@@ -360,14 +409,14 @@ export async function mutateRepeatEnableWhenExpressionInstances(
 
   const fhirPathEvalResult = await createFhirPathContext(
     questionnaireResponse,
-    questionnaireResponseItemMap,
+    questionnaire,
     variables,
     existingFhirPathContext,
     fhirPathTerminologyCache,
     terminologyServerUrl
   );
 
-  const updatedFhirPathContext = fhirPathEvalResult.fhirPathContext;
+  const { fhirPathContext: updatedFhirPathContext, itemScopes } = fhirPathEvalResult;
 
   let isUpdated = false;
   for (const linkId in repeatExpressions) {
@@ -378,7 +427,7 @@ export async function mutateRepeatEnableWhenExpressionInstances(
     if (actionType === 'add') {
       const { isEnabled } = await evaluateEnableWhenRepeatExpressionInstance(
         linkId,
-        updatedFhirPathContext,
+        getRepetitionContext(itemScopes, linkId, parentRepeatGroupIndex, updatedFhirPathContext),
         repeatExpressions[linkId],
         repeatExpressions[linkId].expression.lastIndexOf('.where(linkId'),
         parentRepeatGroupIndex,

@@ -44,6 +44,12 @@ export interface TargetConstraint {
   linkId?: string;
 
   /**
+   * (Optional) The linkId of the Questionnaire item that declares this constraint, whose variables its expression can
+   * read. Unlike `linkId`, it is not changed by `location`. Not set if the constraint is declared on the Questionnaire.
+   */
+  declaredOnLinkId?: string;
+
+  /**
    * (Optional) Indicates if the current value is invalid according to this constraint.
    */
   isInvalid?: boolean;
