@@ -331,11 +331,6 @@ function validateItemRecursive(params: ValidateItemRecursiveParams) {
   // Recursively validate groups with child items
   const childQItems = qItem.item;
   if (childQItems && childQItems.length > 0) {
-    const childQrItems = qrItem?.item ?? [];
-
-    const indexMap = mapQItemsIndex(qItem);
-    const qrItemsByIndex = getQrItemsIndex(childQItems, childQrItems, indexMap);
-
     // Check if group is required and has no answers
     if (qItem.type === 'group' && qItem.required) {
       if (!qrItem.item || qrItem.item?.length === 0) {
@@ -351,36 +346,22 @@ function validateItemRecursive(params: ValidateItemRecursiveParams) {
       }
     }
 
-    // Loop through child items
-    for (const [index, childQItem] of childQItems.entries()) {
-      const childLocationExpression = `${locationExpression}.item`;
-      let childQRItem = qrItemsByIndex[index] ?? {
-        linkId: childQItem.linkId,
-        text: childQItem.text
-      };
-
-      if (Array.isArray(childQRItem)) {
-        childQRItem = {
-          linkId: childQItem.linkId,
-          text: childQItem.text,
-          item: childQRItem
-        };
+    // A group nests its child items within item.item, a question within each answer (answer[].item).
+    // The child items of a question without answers are validated as empty - they are shown in the
+    // form whether or not the question is answered.
+    const answers = qItem.type === 'group' ? [] : (qrItem.answer ?? []);
+    if (answers.length > 0) {
+      for (const [answerIndex, answer] of answers.entries()) {
+        validateChildItemsRecursive(
+          { ...params, locationExpression: `${locationExpression}.answer[${answerIndex}].item` },
+          answer.item ?? []
+        );
       }
-
-      validateItemRecursive({
-        qItem: childQItem,
-        qrItem: childQRItem,
-        qrItemIndex: index,
-        locationExpression: childLocationExpression,
-        invalidItems: invalidItems,
-        enableWhenIsActivated,
-        enableWhenItems,
-        enableWhenExpressions,
-        enableWhenAsReadOnly,
-        isRepeatGroupInstance: false,
-        // Propagate the enclosing repeat instance path unchanged to descendants
-        repeatInstancePath
-      });
+    } else {
+      validateChildItemsRecursive(
+        { ...params, locationExpression: `${locationExpression}.item` },
+        qrItem.item ?? []
+      );
     }
   }
 
@@ -391,6 +372,61 @@ function validateItemRecursive(params: ValidateItemRecursiveParams) {
 
   // Validate the item, note that this can be either a group or a non-group
   validateSingleItem(qItem, qrItem, invalidItems, locationExpression, repeatInstancePath);
+}
+
+/**
+ * Validate the child items of params.qItem, given the qrItems they are stored in.
+ * params.locationExpression is the location of those child qrItems.
+ */
+function validateChildItemsRecursive(
+  params: ValidateItemRecursiveParams,
+  childQrItems: QuestionnaireResponseItem[]
+) {
+  const {
+    qItem,
+    invalidItems,
+    enableWhenIsActivated,
+    enableWhenItems,
+    enableWhenExpressions,
+    enableWhenAsReadOnly,
+    repeatInstancePath
+  } = params;
+  const childLocationExpression = params.locationExpression;
+  const childQItems = qItem.item ?? [];
+
+  const indexMap = mapQItemsIndex(qItem);
+  const qrItemsByIndex = getQrItemsIndex(childQItems, childQrItems, indexMap);
+
+  // Loop through child items
+  for (const [index, childQItem] of childQItems.entries()) {
+    let childQRItem = qrItemsByIndex[index] ?? {
+      linkId: childQItem.linkId,
+      text: childQItem.text
+    };
+
+    if (Array.isArray(childQRItem)) {
+      childQRItem = {
+        linkId: childQItem.linkId,
+        text: childQItem.text,
+        item: childQRItem
+      };
+    }
+
+    validateItemRecursive({
+      qItem: childQItem,
+      qrItem: childQRItem,
+      qrItemIndex: index,
+      locationExpression: childLocationExpression,
+      invalidItems: invalidItems,
+      enableWhenIsActivated,
+      enableWhenItems,
+      enableWhenExpressions,
+      enableWhenAsReadOnly,
+      isRepeatGroupInstance: false,
+      // Propagate the enclosing repeat instance path unchanged to descendants
+      repeatInstancePath
+    });
+  }
 }
 
 function validateRepeatGroupRecursive(params: ValidateItemRecursiveParams) {

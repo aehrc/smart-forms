@@ -406,7 +406,34 @@ function applyCalculatedExpressionValuesRecursive(
     });
   }
 
-  let qrItem = qrItemOrItems;
+  const qrItem = qrItemOrItems;
+  if (qItem.item && qItem.item.length > 0) {
+    // A question nests its child items within each answer (answer[].item), a group within item.item
+    const qrItemWithUpdatedChildItems =
+      qItem.type === 'group'
+        ? applyCalculatedExpressionValuesToChildItems(qItem, qrItem, calculatedExpressions)
+        : applyCalculatedExpressionValuesToAnswerChildItems(qItem, qrItem, calculatedExpressions);
+
+    return applyCalculatedExpressionValuesInNonLeafItem(
+      qItem,
+      qrItemWithUpdatedChildItems,
+      calculatedExpressions
+    );
+  }
+
+  return applyCalculatedExpressionValuesInLeafItem(qItem, qrItem, calculatedExpressions);
+}
+
+/**
+ * Apply calculated expression values to the child items in qrItem.item, given the child items of
+ * qItem. qrItem is updated in place, or created if a child item gets a value and qrItem is null.
+ */
+function applyCalculatedExpressionValuesToChildItems(
+  qItem: QuestionnaireItem,
+  qrItemOrNull: QuestionnaireResponseItem | null,
+  calculatedExpressions: Record<string, CalculatedExpression[]>
+): QuestionnaireResponseItem | null {
+  let qrItem = qrItemOrNull;
   const childQItems = qItem.item;
   if (childQItems && childQItems.length > 0) {
     const childQrItems = qrItem?.item ?? [];
@@ -455,11 +482,63 @@ function applyCalculatedExpressionValuesRecursive(
         updateQrItemsInGroup(updatedChildQRItem, null, qrItem, indexMap);
       }
     }
-
-    return applyCalculatedExpressionValuesInNonLeafItem(qItem, qrItem, calculatedExpressions);
   }
 
-  return applyCalculatedExpressionValuesInLeafItem(qItem, qrItem, calculatedExpressions);
+  return qrItem;
+}
+
+/**
+ * Apply calculated expression values to the child items of a question, which are nested within each
+ * of its answers (answer[].item). Each answer gets its own child items.
+ *
+ * If the question has no answers, child items that get a value are kept in an answer without a value
+ * ({ item: [...] }), as the renderer does when a child item is filled in before its parent question.
+ *
+ * qrItem and its answers are not mutated.
+ */
+function applyCalculatedExpressionValuesToAnswerChildItems(
+  qItem: QuestionnaireItem,
+  qrItem: QuestionnaireResponseItem | null,
+  calculatedExpressions: Record<string, CalculatedExpression[]>
+): QuestionnaireResponseItem | null {
+  const existingAnswers = qrItem?.answer ?? [];
+  const answersToUpdate: QuestionnaireResponseItemAnswer[] =
+    existingAnswers.length > 0 ? existingAnswers : [{}];
+
+  const updatedAnswers = answersToUpdate.flatMap((answer, index) => {
+    const { item: answerChildQrItems, ...answerWithoutItem } = answer;
+    const updatedAnswerGroup = applyCalculatedExpressionValuesToChildItems(
+      qItem,
+      answerChildQrItems
+        ? { linkId: qItem.linkId, item: structuredClone(answerChildQrItems) }
+        : null,
+      calculatedExpressions
+    );
+    const updatedChildQrItems = updatedAnswerGroup?.item ?? [];
+    const updatedAnswer = {
+      ...answerWithoutItem,
+      ...(updatedChildQrItems.length > 0 && { item: updatedChildQrItems })
+    };
+
+    // Drop the answer added to hold the child items of an unanswered question if none got a value
+    const isAddedAnswer = existingAnswers.length === 0 && index === 0;
+    return isAddedAnswer && updatedChildQrItems.length === 0 ? [] : [updatedAnswer];
+  });
+
+  if (!qrItem) {
+    return updatedAnswers.length > 0
+      ? { linkId: qItem.linkId, text: qItem.text, answer: updatedAnswers }
+      : null;
+  }
+
+  // A question's child items belong in its answers - drop an empty item.item (e.g. from a placeholder
+  // qrItem created for an item missing from the response)
+  const { item: legacyChildQrItems, ...qrItemWithoutItem } = qrItem;
+  const baseQrItem =
+    legacyChildQrItems && legacyChildQrItems.length > 0 ? qrItem : qrItemWithoutItem;
+
+  // No updated answers means qrItem had no answers and none was added
+  return updatedAnswers.length > 0 ? { ...baseQrItem, answer: updatedAnswers } : baseQrItem;
 }
 
 /**
@@ -497,10 +576,6 @@ function constructItemFromCalculatedExpression(
     return createEmptyQrItem(qItem, generatedAnswerKey);
   }
 
-  if (qItem.linkId === 'quantity-field-ucum') {
-    console.log(calculatedExpressions, generatedAnswerKey);
-  }
-
   const values = Array.isArray(value) ? value : [value];
   const answers: QuestionnaireResponseItemAnswer[] = [];
   for (const [index, value] of values.entries()) {
@@ -533,11 +608,33 @@ function applyCalculatedExpressionValuesInNonLeafItem(
     return qrItem ?? null;
   }
 
-  // Existing qrItem has child items, merge them with the constructed item
+  // Existing qrItem has child items, merge them with the constructed item.
+  // A group keeps them in item.item. A question keeps them within each answer: answer n of the
+  // constructed item takes the child items of answer n of the existing item.
   const existingChildItems = qrItem?.item ?? [];
+  const constructedAnswers = constructedItemFromCalculatedExpression.answer ?? [];
+  const existingAnswers = qrItem?.answer ?? [];
+  const updatedAnswers: QuestionnaireResponseItemAnswer[] = constructedAnswers.map(
+    (answer, index) => {
+      const existingAnswerChildItems = existingAnswers[index]?.item ?? [];
+      return existingAnswerChildItems.length > 0
+        ? { ...answer, item: existingAnswerChildItems }
+        : answer;
+    }
+  );
+
+  // The calculated value is empty - keep the existing child items in an answer without a value
+  if (updatedAnswers.length === 0) {
+    const existingAnswerChildItems = existingAnswers[0]?.item ?? [];
+    if (existingAnswerChildItems.length > 0) {
+      updatedAnswers.push({ item: existingAnswerChildItems });
+    }
+  }
+
   return {
     ...constructedItemFromCalculatedExpression,
-    ...(existingChildItems.length > 0 && { item: existingChildItems })
+    ...(existingChildItems.length > 0 && { item: existingChildItems }),
+    ...(updatedAnswers.length > 0 ? { answer: updatedAnswers } : {})
   };
 }
 
@@ -1016,6 +1113,11 @@ export async function applyCalculatedExpressionValuesToNewInstances(
 
       for (const qrItem of matchingQrItems) {
         collectFills(qItem.item ?? [], qrItem.item ?? []);
+
+        // A question nests its child items within each answer
+        for (const answer of qrItem.answer ?? []) {
+          collectFills(qItem.item ?? [], answer.item ?? []);
+        }
       }
     }
   }
