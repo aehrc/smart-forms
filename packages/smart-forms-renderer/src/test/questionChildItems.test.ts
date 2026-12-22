@@ -308,6 +308,59 @@ describe('removeEmptyAnswersFromResponse on a question with child items', () => 
 
     expect(cleaned.item).toEqual([]);
   });
+
+  test('removes a child item hidden by enableWhen within an answer', async () => {
+    const enableWhenQuestionnaire = questionnaire([
+      {
+        linkId: 'parent',
+        text: 'Parent',
+        type: 'string',
+        item: [
+          { linkId: 'child-flag', text: 'Child flag', type: 'boolean' },
+          {
+            linkId: 'child-specify',
+            text: 'Child specify',
+            type: 'string',
+            enableWhen: [{ question: 'child-flag', operator: '=', answerBoolean: true }]
+          }
+        ]
+      }
+    ]);
+    // child-specify was filled in while child-flag was true, then child-flag was set to false
+    const responseToClean = response([
+      {
+        linkId: 'parent',
+        answer: [
+          {
+            valueString: 'p',
+            item: [
+              { linkId: 'child-flag', answer: [{ valueBoolean: false }] },
+              { linkId: 'child-specify', answer: [{ valueString: 'stale' }] }
+            ]
+          }
+        ]
+      }
+    ]);
+    await buildForm({
+      questionnaire: enableWhenQuestionnaire,
+      questionnaireResponse: responseToClean
+    });
+
+    const cleaned = removeEmptyAnswersFromResponse(enableWhenQuestionnaire, responseToClean);
+
+    expect(cleaned.item).toEqual([
+      {
+        linkId: 'parent',
+        text: 'Parent',
+        answer: [
+          {
+            valueString: 'p',
+            item: [{ linkId: 'child-flag', text: 'Child flag', answer: [{ valueBoolean: false }] }]
+          }
+        ]
+      }
+    ]);
+  });
 });
 
 describe('validation of the child items of a question', () => {

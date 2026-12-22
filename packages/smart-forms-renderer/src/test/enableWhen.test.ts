@@ -697,6 +697,36 @@ describe('enableWhen utils - Phase 1', () => {
       });
     });
 
+    it('should extract answers from child items nested within an answer (#2228)', () => {
+      const questionnaireResponse: QuestionnaireResponse = {
+        resourceType: 'QuestionnaireResponse',
+        status: 'in-progress',
+        item: [
+          {
+            linkId: 'parent-question',
+            answer: [
+              {
+                valueString: 'parent-value',
+                item: [{ linkId: 'child-question', answer: [{ valueBoolean: true }] }]
+              }
+            ]
+          }
+        ]
+      };
+
+      const linkedQuestionsMap = {
+        'parent-question': ['item-1'],
+        'child-question': ['item-2']
+      };
+
+      const result = readInitialAnswers(questionnaireResponse, linkedQuestionsMap);
+
+      expect(result).toEqual({
+        'parent-question': questionnaireResponse.item![0].answer,
+        'child-question': [{ valueBoolean: true }]
+      });
+    });
+
     it('should extract answers from nested items recursively', () => {
       const questionnaireResponse: QuestionnaireResponse = {
         resourceType: 'QuestionnaireResponse',

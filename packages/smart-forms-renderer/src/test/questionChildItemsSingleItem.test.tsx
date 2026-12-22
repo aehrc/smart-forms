@@ -183,4 +183,17 @@ describe('SingleItem keeps the child items of a question within its answer', () 
       expect.objectContaining({ item: [{ linkId: 'child-a', answer: [{ valueString: 'a' }] }] })
     ]);
   });
+
+  test('filling in a child item before its question nests it within an answer, without item.item', async () => {
+    render(<SmartFormsRenderer questionnaire={questionnaire} />);
+
+    const [, childInput] = await screen.findAllByRole('textbox');
+    fireEvent.change(childInput, { target: { value: 'a' } });
+
+    await waitFor(() => expect(getParentQrItem()?.answer).toHaveLength(1));
+    expect(getParentQrItem()?.answer).toEqual([
+      { item: [expect.objectContaining({ linkId: 'child-a', answer: [{ valueString: 'a' }] })] }
+    ]);
+    expect(getParentQrItem()).not.toHaveProperty('item');
+  });
 });

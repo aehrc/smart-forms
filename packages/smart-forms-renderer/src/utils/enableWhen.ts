@@ -277,7 +277,12 @@ function readQuestionnaireResponseItemRecursive(
     initialValues[item.linkId] = item.answer;
   }
 
-  return;
+  // A question nests its child items within each answer (answer[].item)
+  for (const answer of item.answer ?? []) {
+    for (const childItem of answer.item ?? []) {
+      readQuestionnaireResponseItemRecursive(childItem, initialValues, linkedQuestionsMap);
+    }
+  }
 }
 
 /**
