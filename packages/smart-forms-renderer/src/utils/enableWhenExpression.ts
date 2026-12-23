@@ -202,7 +202,14 @@ async function evaluateEnableWhenRepeatExpressions(
       fhirPathContext,
       terminologyServerUrl
     );
-    if (!numOfInstances) {
+
+    // Blank and removed instances are not in the response, but their state may still be stored.
+    // Evaluate these as well, so that no value is left from an earlier response
+    const numOfInstancesToEvaluate = Math.max(
+      numOfInstances ?? 0,
+      enableWhenExpression.enabledIndexes.length
+    );
+    if (numOfInstancesToEvaluate === 0) {
       continue;
     }
 
@@ -211,7 +218,7 @@ async function evaluateEnableWhenRepeatExpressions(
       continue;
     }
 
-    for (let i = 0; i < numOfInstances; i++) {
+    for (let i = 0; i < numOfInstancesToEvaluate; i++) {
       const { isEnabled, isUpdated } = await evaluateEnableWhenRepeatExpressionInstance(
         linkId,
         fhirPathContext,

@@ -41,7 +41,8 @@ jest.mock('nanoid', () => {
 });
 
 import SmartFormsRenderer from '../components/Renderer/SmartFormsRenderer';
-import { questionnaireStore } from '../stores';
+import { questionnaireResponseStore, questionnaireStore } from '../stores';
+import { formUpdateQueueStore } from '../stores/formUpdateQueueStore';
 
 // A removed instance stays in the DOM until its exit transition ends, which is slow on a busy machine
 configure({ asyncUtilTimeout: 15000 });
@@ -169,5 +170,103 @@ describe('enableWhen inside a repeating group after an instance is removed', () 
 
     await waitFor(() => expect(inputs(container, 'taking')[0].value).toBe(''));
     expect(inputs(container, 'since')).toHaveLength(0);
+  });
+});
+
+// See issue #2288
+const createExpressionQuestionnaire = (condition: string): Questionnaire => ({
+  resourceType: 'Questionnaire',
+  id: 'repeat-group-enablewhenexpression-remove',
+  status: 'draft',
+  item: [
+    {
+      linkId: 'meds',
+      type: 'group',
+      text: 'Medications',
+      repeats: true,
+      item: [
+        { linkId: 'taking', type: 'string', text: 'Taking it now?' },
+        {
+          linkId: 'since',
+          type: 'string',
+          text: 'Since when?',
+          extension: [
+            {
+              url: 'http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-enableWhenExpression',
+              valueExpression: {
+                language: 'text/fhirpath',
+                expression: `%resource.item.where(linkId='taking').answer.value${condition}`
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+});
+
+const expressionQuestionnaire = createExpressionQuestionnaire(" = 'yes'");
+
+describe('enableWhenExpression inside a repeating group after an instance is removed', () => {
+  test('removing the only instance clears its state', async () => {
+    const { container } = render(<SmartFormsRenderer questionnaire={expressionQuestionnaire} />);
+    await waitFor(() => expect(inputs(container, 'taking')).toHaveLength(1));
+    expect(inputs(container, 'since')).toHaveLength(0);
+
+    fireEvent.change(inputs(container, 'taking')[0], { target: { value: 'yes' } });
+    await waitFor(() => expect(inputs(container, 'since')).toHaveLength(1));
+
+    await removeItem(container, 0, 1);
+
+    await waitFor(() => expect(inputs(container, 'taking')[0].value).toBe(''));
+    await waitFor(() => expect(inputs(container, 'since')).toHaveLength(0));
+
+    // The new instance is still evaluated against its own answers
+    fireEvent.change(inputs(container, 'taking')[0], { target: { value: 'yes' } });
+    await waitFor(() => expect(inputs(container, 'since')).toHaveLength(1));
+  });
+
+  test('removing the only instance while another update is in progress clears its state', async () => {
+    const { container } = render(<SmartFormsRenderer questionnaire={expressionQuestionnaire} />);
+    await waitFor(() => expect(inputs(container, 'taking')).toHaveLength(1));
+
+    fireEvent.change(inputs(container, 'taking')[0], { target: { value: 'yes' } });
+    await waitFor(() => expect(inputs(container, 'since')).toHaveLength(1));
+    await waitFor(() => expect(formUpdateQueueStore.getState().isProcessing).toBe(false));
+
+    // Keep the queue busy, so the removal is queued behind an update that still has the instance
+    formUpdateQueueStore.getState().enqueueFormUpdate({
+      questionnaireResponse: questionnaireResponseStore.getState().updatableResponse
+    });
+    expect(formUpdateQueueStore.getState().isProcessing).toBe(true);
+    fireEvent.click(buttons(container, /remove item/i)[0]);
+    expect(formUpdateQueueStore.getState().queue).toHaveLength(2);
+
+    await waitFor(() => expect(inputs(container, 'taking')[0].value).toBe(''));
+    await waitFor(() => expect(formUpdateQueueStore.getState().queue).toHaveLength(0));
+    await waitFor(() => expect(inputs(container, 'since')).toHaveLength(0));
+  });
+
+  test('a blank instance stays enabled by an expression that is true without answers', async () => {
+    const { container } = render(
+      <SmartFormsRenderer questionnaire={createExpressionQuestionnaire('.empty()')} />
+    );
+    await waitFor(() => expect(inputs(container, 'since')).toHaveLength(1));
+
+    fireEvent.change(inputs(container, 'taking')[0], { target: { value: 'yes' } });
+    await waitFor(() => expect(inputs(container, 'since')).toHaveLength(0));
+
+    await addItem(container, 2);
+    await waitFor(() => expect(inputs(container, 'since')).toHaveLength(1));
+
+    // Updating the first instance evaluates the expressions again
+    fireEvent.change(inputs(container, 'taking')[0], { target: { value: 'no' } });
+    await waitFor(() =>
+      expect(
+        questionnaireResponseStore.getState().updatableResponse.item?.[0].item?.[0].answer
+      ).toEqual([{ valueString: 'no' }])
+    );
+    await waitFor(() => expect(formUpdateQueueStore.getState().isProcessing).toBe(false));
+    expect(inputs(container, 'since')).toHaveLength(1);
   });
 });
