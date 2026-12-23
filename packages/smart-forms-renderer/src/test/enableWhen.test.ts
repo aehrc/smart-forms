@@ -19,6 +19,7 @@
  */
 
 import type {
+  Quantity,
   QuestionnaireItemEnableWhen,
   QuestionnaireResponse,
   // QuestionnaireResponseItem,
@@ -1466,6 +1467,53 @@ describe('enableWhen utils - Phase 1', () => {
         true,
         true
       ]);
+    });
+  });
+
+  describe('quantity answers (#2282)', () => {
+    const kg = (value: number) => ({ value, system: 'http://unitsofmeasure.org', code: 'kg' });
+    const check = (
+      operator: QuestionnaireItemEnableWhen['operator'],
+      answerQuantity: Quantity,
+      valueQuantity: Quantity
+    ) =>
+      isEnabledAnswerTypeSwitcher(
+        { question: 'weight', operator, answerQuantity },
+        { valueQuantity }
+      );
+
+    it.each([
+      ['=', false, true, false],
+      ['!=', true, false, true],
+      ['<', true, false, false],
+      ['<=', true, true, false],
+      ['>', false, false, true],
+      ['>=', false, true, true]
+    ] as const)('operator "%s" compares the values', (operator, less, equal, greater) => {
+      expect(check(operator, kg(150), kg(149.5))).toBe(less);
+      expect(check(operator, kg(150), kg(150))).toBe(equal);
+      expect(check(operator, kg(150), kg(180))).toBe(greater);
+    });
+
+    it('does not compare values in different units', () => {
+      const pounds = { value: 180, system: 'http://unitsofmeasure.org', code: '[lb_av]' };
+      expect(check('>', kg(150), pounds)).toBe(false);
+      expect(check('=', kg(180), pounds)).toBe(false);
+      expect(check('!=', kg(180), pounds)).toBe(true);
+    });
+
+    it('compares the display unit when a unit is not coded', () => {
+      expect(check('=', { value: 5, unit: 'kg' }, { ...kg(5), unit: 'kg' })).toBe(true);
+      expect(check('=', { value: 5, unit: 'kg' }, { value: 5, unit: 'g' })).toBe(false);
+      expect(check('=', { value: 5 }, { value: 5 })).toBe(true);
+    });
+
+    it('does not treat an answer with a comparator as an exact value', () => {
+      expect(check('=', kg(150), { ...kg(150), comparator: '<' })).toBe(false);
+    });
+
+    it('is false when the answer has no value', () => {
+      expect(check('=', kg(150), { unit: 'kg' })).toBe(false);
     });
   });
 
