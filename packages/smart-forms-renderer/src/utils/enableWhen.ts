@@ -115,27 +115,23 @@ export function isEnabledAnswerTypeSwitcher(
     return answerOperatorSwitcher(enableWhen.answerString, answer.valueString, enableWhen.operator);
   }
 
-  if (
-    typeof enableWhen.answerCoding?.code === 'string' &&
-    typeof answer.valueCoding?.code === 'string'
-  ) {
-    return answerOperatorSwitcher(
-      enableWhen.answerCoding.code,
-      answer.valueCoding.code,
-      enableWhen.operator
-    );
-  }
+  if (enableWhen.answerCoding && answer.valueCoding) {
+    const expected = enableWhen.answerCoding;
+    const actual = answer.valueCoding;
+    if (expected.system !== undefined && expected.system !== actual.system) {
+      return enableWhen.operator === '!=';
+    }
 
-  // Handle case where valueCoding.code is not present
-  if (
-    typeof enableWhen.answerCoding?.display === 'string' &&
-    typeof answer.valueCoding?.display === 'string'
-  ) {
-    return answerOperatorSwitcher(
-      enableWhen.answerCoding.display,
-      answer.valueCoding.display,
-      enableWhen.operator
-    );
+    if (typeof expected.code === 'string') {
+      if (typeof actual.code !== 'string') {
+        return enableWhen.operator === '!=';
+      }
+      return answerOperatorSwitcher(expected.code, actual.code, enableWhen.operator);
+    }
+
+    if (typeof expected.display === 'string' && typeof actual.display === 'string') {
+      return answerOperatorSwitcher(expected.display, actual.display, enableWhen.operator);
+    }
   }
 
   if (enableWhen.answerQuantity && answer.valueQuantity) {
