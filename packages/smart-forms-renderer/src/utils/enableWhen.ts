@@ -27,6 +27,7 @@ import type {
   EnableWhenRepeatItemProperties,
   EnableWhenSingleItemProperties
 } from '../interfaces/enableWhen.interface';
+import { answerHasOwnValue } from './answerValue';
 
 /**
  * Create a linkedQuestionsMap that contains linked items of enableWhen items
@@ -161,7 +162,10 @@ function answerOperatorSwitcher(
 ): boolean {
   switch (operator) {
     case 'exists': {
-      const answerExists = typeof value === 'object' && Object.keys(value).length !== 0;
+      // An answer only exists if it has its own value[x] - not a value-less stub { id } or an answer
+      // that only holds the question's child items
+      const answerExists =
+        typeof value === 'object' && answerHasOwnValue(value as QuestionnaireResponseItemAnswer);
       return answerExists === expected;
     }
     case '=':

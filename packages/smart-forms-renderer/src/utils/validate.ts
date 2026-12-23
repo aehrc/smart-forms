@@ -26,7 +26,7 @@ import type {
 } from 'fhir/r4';
 import { getQrItemsIndex, mapQItemsIndex } from './mapItem';
 import type { EnableWhenExpressions, EnableWhenItems } from '../interfaces/enableWhen.interface';
-import { answerHasValue } from './manageForm';
+import { answerHasOwnValue } from './answerValue';
 import { isItemHidden } from './qItem';
 import {
   getDecimalPrecision,
@@ -547,7 +547,8 @@ function validateSingleItem(
 
 /**
  * Check if an answer array is effectively empty (no answers, all string answers are empty/whitespace-only,
- * or all answers are value-less stubs e.g. { id: answerKey } left behind by clearing a field or an empty repeat instance)
+ * or all answers are value-less stubs e.g. { id: answerKey } left behind by clearing a field or an empty repeat instance,
+ * or answers that only hold the question's child items)
  */
 function isAnswerEffectivelyEmpty(answers: QuestionnaireResponseItemAnswer[]): boolean {
   if (!answers || answers.length === 0) {
@@ -560,8 +561,9 @@ function isAnswerEffectivelyEmpty(answers: QuestionnaireResponseItemAnswer[]): b
       return answer.valueString.trim() === '';
     }
 
-    // For other answer types, they're empty if they have no value[x] or nested items
-    return !answerHasValue(answer);
+    // For other answer types, they're empty if they have no value[x]. An answer that only holds the
+    // question's child items (answer.item) does not answer the question itself.
+    return !answerHasOwnValue(answer);
   });
 }
 

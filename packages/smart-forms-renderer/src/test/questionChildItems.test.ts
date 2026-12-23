@@ -416,6 +416,52 @@ describe('validation of the child items of a question', () => {
       'child-a'
     ]);
   });
+
+  const requiredParentQuestionnaire = questionnaire([
+    {
+      linkId: 'parent',
+      text: 'Parent',
+      type: 'string',
+      required: true,
+      item: [{ linkId: 'child-a', text: 'Child A', type: 'string' }]
+    }
+  ]);
+
+  test('a required question whose answer only holds its child items is invalid', async () => {
+    const responseToValidate = response([
+      {
+        linkId: 'parent',
+        answer: [{ item: [{ linkId: 'child-a', answer: [{ valueString: 'a' }] }] }]
+      }
+    ]);
+    await buildForm({
+      questionnaire: requiredParentQuestionnaire,
+      questionnaireResponse: responseToValidate
+    });
+
+    expect(Object.keys(validateForm(requiredParentQuestionnaire, responseToValidate))).toEqual([
+      'parent'
+    ]);
+  });
+
+  test('a required question is invalid when only its child item has an initial value', async () => {
+    const initialQuestionnaire = questionnaire([
+      {
+        linkId: 'parent',
+        text: 'Parent',
+        type: 'string',
+        required: true,
+        item: [
+          { linkId: 'child-a', text: 'Child A', type: 'string', initial: [{ valueString: 'init' }] }
+        ]
+      }
+    ]);
+    await buildForm({ questionnaire: initialQuestionnaire });
+
+    const updatableResponse = questionnaireResponseStore.getState().updatableResponse;
+
+    expect(Object.keys(validateForm(initialQuestionnaire, updatableResponse))).toEqual(['parent']);
+  });
 });
 
 describe('initial values of the child items of a question', () => {

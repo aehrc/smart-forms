@@ -251,6 +251,32 @@ describe('enableWhen utils - Phase 1', () => {
       expect(result).toBe(false);
     });
 
+    it('should return false for exists operator with a value-less stub answer', () => {
+      const enableWhen: QuestionnaireItemEnableWhen = {
+        question: 'test-question',
+        operator: 'exists',
+        answerBoolean: true
+      };
+
+      const answer: QuestionnaireResponseItemAnswer = { id: 'answer-key' };
+
+      expect(isEnabledAnswerTypeSwitcher(enableWhen, answer)).toBe(false);
+    });
+
+    it('should return false for exists operator with an answer that only holds child items', () => {
+      const enableWhen: QuestionnaireItemEnableWhen = {
+        question: 'test-question',
+        operator: 'exists',
+        answerBoolean: true
+      };
+
+      const answer: QuestionnaireResponseItemAnswer = {
+        item: [{ linkId: 'child-question', answer: [{ valueString: 'child-value' }] }]
+      };
+
+      expect(isEnabledAnswerTypeSwitcher(enableWhen, answer)).toBe(false);
+    });
+
     it('should handle answerString type switcher', () => {
       const enableWhen: QuestionnaireItemEnableWhen = {
         question: 'test-question',
