@@ -116,27 +116,23 @@ export function isEnabledAnswerTypeSwitcher(
     return answerOperatorSwitcher(enableWhen.answerString, answer.valueString, enableWhen.operator);
   }
 
-  if (
-    typeof enableWhen.answerCoding?.code === 'string' &&
-    typeof answer.valueCoding?.code === 'string'
-  ) {
-    return answerOperatorSwitcher(
-      enableWhen.answerCoding.code,
-      answer.valueCoding.code,
-      enableWhen.operator
-    );
-  }
+  if (enableWhen.answerCoding && answer.valueCoding) {
+    const expected = enableWhen.answerCoding;
+    const actual = answer.valueCoding;
+    if (expected.system !== undefined && expected.system !== actual.system) {
+      return enableWhen.operator === '!=';
+    }
 
-  // Handle case where valueCoding.code is not present
-  if (
-    typeof enableWhen.answerCoding?.display === 'string' &&
-    typeof answer.valueCoding?.display === 'string'
-  ) {
-    return answerOperatorSwitcher(
-      enableWhen.answerCoding.display,
-      answer.valueCoding.display,
-      enableWhen.operator
-    );
+    if (typeof expected.code === 'string') {
+      if (typeof actual.code !== 'string') {
+        return enableWhen.operator === '!=';
+      }
+      return answerOperatorSwitcher(expected.code, actual.code, enableWhen.operator);
+    }
+
+    if (typeof expected.display === 'string' && typeof actual.display === 'string') {
+      return answerOperatorSwitcher(expected.display, actual.display, enableWhen.operator);
+    }
   }
 
   if (enableWhen.answerQuantity && answer.valueQuantity) {
@@ -431,29 +427,12 @@ export function checkItemIsEnabledRepeat(
   enableWhenItemProperties: EnableWhenRepeatItemProperties,
   parentRepeatGroupIndex: number
 ): boolean {
-  const checkedIsEnabledItems: boolean[] = [];
-
-  for (const linkedItem of enableWhenItemProperties.linked) {
-    const linkedAnswer = linkedItem.answers[parentRepeatGroupIndex];
-    if (linkedAnswer) {
-      const isEnabledForThisLinkedItem = isEnabledAnswerTypeSwitcher(
-        linkedItem.enableWhen,
-        linkedAnswer
-      );
-
-      if (isEnabledForThisLinkedItem) {
-        checkedIsEnabledItems.push(
-          isEnabledAnswerTypeSwitcher(linkedItem.enableWhen, linkedAnswer)
-        );
-      }
-      continue;
-    }
-
-    // Linked item doesn't have any answers, but we still have to check for unanswered booleans
-    if (evaluateNonExistentAnswers(linkedItem.enableWhen)) {
-      checkedIsEnabledItems.push(true);
-    }
-  }
+  const checkedIsEnabledItems = enableWhenItemProperties.linked.map(({ answers, enableWhen }) => {
+    const answer = answers[parentRepeatGroupIndex];
+    return answer
+      ? isEnabledAnswerTypeSwitcher(enableWhen, answer)
+      : evaluateNonExistentAnswers(enableWhen);
+  });
 
   if (checkedIsEnabledItems.length === 0) {
     return false;

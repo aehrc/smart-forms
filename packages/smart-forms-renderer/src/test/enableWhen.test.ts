@@ -363,6 +363,35 @@ describe('enableWhen utils - Phase 1', () => {
       expect(result).toBe(true);
     });
 
+    it('distinguishes the same code in different systems', () => {
+      const condition: QuestionnaireItemEnableWhen = {
+        question: 'result',
+        operator: '=',
+        answerCoding: { system: 'http://example.org/lab-b', code: 'P', display: 'Positive' }
+      };
+      const answer = { valueCoding: { system: 'http://example.org/lab-a', code: 'P' } };
+
+      expect(isEnabledAnswerTypeSwitcher(condition, answer)).toBe(false);
+      expect(isEnabledAnswerTypeSwitcher({ ...condition, operator: '!=' }, answer)).toBe(true);
+      expect(isEnabledAnswerTypeSwitcher(condition, { valueCoding: { code: 'P' } })).toBe(false);
+      expect(
+        isEnabledAnswerTypeSwitcher(condition, {
+          valueCoding: { system: 'http://example.org/lab-b', display: 'Positive' }
+        })
+      ).toBe(false);
+    });
+
+    it('matches by code when the condition does not specify a system', () => {
+      const condition: QuestionnaireItemEnableWhen = {
+        question: 'result',
+        operator: '=',
+        answerCoding: { code: 'P' }
+      };
+      const answer = { valueCoding: { system: 'http://example.org/lab-a', code: 'P' } };
+
+      expect(isEnabledAnswerTypeSwitcher(condition, answer)).toBe(true);
+    });
+
     it('should return correct result for matching string values', () => {
       const enableWhen: QuestionnaireItemEnableWhen = {
         question: 'test-question',
@@ -1008,6 +1037,30 @@ describe('enableWhen utils - Phase 1', () => {
   });
 
   describe('checkItemIsEnabledRepeat', () => {
+    it('requires every condition in the same row when enableBehavior is all', () => {
+      const item: EnableWhenRepeatItemProperties = {
+        parentLinkId: 'parent',
+        enabledIndexes: [false, false, false],
+        enableBehavior: 'all',
+        linked: [
+          {
+            parentLinkId: 'parent',
+            enableWhen: { question: 'q1', operator: '=', answerBoolean: true },
+            answers: [{ valueBoolean: true }, { valueBoolean: true }, { valueBoolean: true }]
+          },
+          {
+            parentLinkId: 'parent',
+            enableWhen: { question: 'q2', operator: '=', answerBoolean: true },
+            answers: [{ valueBoolean: false }, { valueBoolean: true }]
+          }
+        ]
+      };
+
+      expect(checkItemIsEnabledRepeat(item, 0)).toBe(false);
+      expect(checkItemIsEnabledRepeat(item, 1)).toBe(true);
+      expect(checkItemIsEnabledRepeat(item, 2)).toBe(false);
+    });
+
     it('should return true when linked answer satisfies condition', () => {
       const enableWhenItem: EnableWhenRepeatItemProperties = {
         parentLinkId: 'parent',
