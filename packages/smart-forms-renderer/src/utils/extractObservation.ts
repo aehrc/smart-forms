@@ -29,6 +29,7 @@ import { readQuestionnaireResponse, traverseQuestionnaire } from './genericRecur
 import { getQrItemsIndex, mapQItemsIndex } from './mapItem';
 import { nanoid } from 'nanoid';
 import { getRelevantCodingProperties } from './choice';
+import { answerHasOwnValue } from './answerValue';
 
 /**
  * Extract an array of Observations from a QuestionnaireResponse and its source Questionnaire.
@@ -97,6 +98,12 @@ function extractObservationBasedRecursive(
     // Check if the response item has any values or nested items
     if (responseItem.answer && responseItem.answer.length > 0) {
       for (const answer of responseItem.answer) {
+        // An answer without its own value[x] (e.g. one that only holds the question's child items)
+        // has nothing to extract - its child items are extracted below
+        if (!answerHasOwnValue(answer)) {
+          continue;
+        }
+
         const currentQItemExtractable = extraData.qItemMap[qItem.linkId];
 
         if (currentQItemExtractable.extractable) {

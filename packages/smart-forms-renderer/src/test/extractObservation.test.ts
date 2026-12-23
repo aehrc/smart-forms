@@ -172,6 +172,53 @@ describe('extractObservationBased', () => {
     expect(observations[0].code.coding?.[0]?.code).toBe('8302-2');
     expect(observations[0].valueInteger).toBe(180);
   });
+
+  it('should not extract an observation from an answer that only holds child items (#2228)', () => {
+    const observationExtractExtension = {
+      url: 'http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-observationExtract',
+      valueBoolean: true
+    };
+    const questionnaire: Questionnaire = {
+      resourceType: 'Questionnaire',
+      status: 'active',
+      item: [
+        {
+          linkId: 'smoker',
+          text: 'Smoker',
+          type: 'string',
+          code: [
+            { system: 'http://loinc.org', code: '72166-2', display: 'Tobacco smoking status' }
+          ],
+          extension: [observationExtractExtension],
+          item: [
+            {
+              linkId: 'height',
+              text: 'Height',
+              type: 'integer',
+              code: [{ system: 'http://loinc.org', code: '8302-2', display: 'Body height' }],
+              extension: [observationExtractExtension]
+            }
+          ]
+        }
+      ]
+    };
+    const questionnaireResponse: QuestionnaireResponse = {
+      resourceType: 'QuestionnaireResponse',
+      status: 'in-progress',
+      item: [
+        {
+          linkId: 'smoker',
+          answer: [{ item: [{ linkId: 'height', answer: [{ valueInteger: 180 }] }] }]
+        }
+      ]
+    };
+
+    const observations = extractObservationBased(questionnaire, questionnaireResponse);
+
+    expect(observations).toHaveLength(1);
+    expect(observations[0].code.coding?.[0]?.code).toBe('8302-2');
+    expect(observations[0].valueInteger).toBe(180);
+  });
 });
 
 describe('mapQItemsExtractable', () => {
