@@ -422,29 +422,12 @@ export function checkItemIsEnabledRepeat(
   enableWhenItemProperties: EnableWhenRepeatItemProperties,
   parentRepeatGroupIndex: number
 ): boolean {
-  const checkedIsEnabledItems: boolean[] = [];
-
-  for (const linkedItem of enableWhenItemProperties.linked) {
-    const linkedAnswer = linkedItem.answers[parentRepeatGroupIndex];
-    if (linkedAnswer) {
-      const isEnabledForThisLinkedItem = isEnabledAnswerTypeSwitcher(
-        linkedItem.enableWhen,
-        linkedAnswer
-      );
-
-      if (isEnabledForThisLinkedItem) {
-        checkedIsEnabledItems.push(
-          isEnabledAnswerTypeSwitcher(linkedItem.enableWhen, linkedAnswer)
-        );
-      }
-      continue;
-    }
-
-    // Linked item doesn't have any answers, but we still have to check for unanswered booleans
-    if (evaluateNonExistentAnswers(linkedItem.enableWhen)) {
-      checkedIsEnabledItems.push(true);
-    }
-  }
+  const checkedIsEnabledItems = enableWhenItemProperties.linked.map(({ answers, enableWhen }) => {
+    const answer = answers[parentRepeatGroupIndex];
+    return answer
+      ? isEnabledAnswerTypeSwitcher(enableWhen, answer)
+      : evaluateNonExistentAnswers(enableWhen);
+  });
 
   if (checkedIsEnabledItems.length === 0) {
     return false;
