@@ -17,7 +17,7 @@
 
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { configure, fireEvent, render, waitFor } from '@testing-library/react';
-import type { Questionnaire } from 'fhir/r4';
+import type { Questionnaire, QuestionnaireResponse, QuestionnaireResponseItem } from 'fhir/r4';
 import React from 'react';
 
 // react-markdown, react-dnd and react-dnd-html5-backend are ESM-only and cannot be transformed by ts-jest
@@ -268,5 +268,99 @@ describe('enableWhenExpression inside a repeating group after an instance is rem
     );
     await waitFor(() => expect(formUpdateQueueStore.getState().isProcessing).toBe(false));
     expect(inputs(container, 'since')).toHaveLength(1);
+  });
+});
+
+// See issue #2292
+describe('enableWhen inside a repeating group when the form opens with answers', () => {
+  const createRowsQuestionnaire = (withInitial: boolean): Questionnaire => {
+    const initial = withInitial ? { initial: [{ valueString: 'yes' }] } : {};
+    const enableWhen = ['q1', 'q2'].map((question) => ({
+      question,
+      operator: '=' as const,
+      answerString: 'yes'
+    }));
+
+    return {
+      resourceType: 'Questionnaire',
+      id: 'repeat-group-enablewhen-load',
+      status: 'draft',
+      item: [
+        {
+          linkId: 'row',
+          type: 'group',
+          text: 'Row',
+          repeats: true,
+          item: [
+            { linkId: 'q1', type: 'string', text: 'Q1', ...initial },
+            { linkId: 'q2', type: 'string', text: 'Q2', ...initial },
+            {
+              linkId: 'any-target',
+              type: 'string',
+              text: 'Any',
+              enableBehavior: 'any',
+              enableWhen
+            },
+            {
+              linkId: 'all-target',
+              type: 'string',
+              text: 'All',
+              enableBehavior: 'all',
+              enableWhen
+            }
+          ]
+        }
+      ]
+    };
+  };
+
+  const createRow = (answers: Record<string, string>): QuestionnaireResponseItem => ({
+    linkId: 'row',
+    item: Object.entries(answers).map(([linkId, valueString]) => ({
+      linkId,
+      answer: [{ valueString }]
+    }))
+  });
+
+  test('initial values enable the items of the row', async () => {
+    const { container } = render(
+      <SmartFormsRenderer questionnaire={createRowsQuestionnaire(true)} />
+    );
+
+    await waitFor(() => expect(inputs(container, 'q1')[0]?.value).toBe('yes'));
+    await waitFor(() => expect(inputs(container, 'any-target')).toHaveLength(1));
+    expect(inputs(container, 'all-target')).toHaveLength(1);
+  });
+
+  test('each row of a saved response is evaluated against its own answers', async () => {
+    const savedResponse: QuestionnaireResponse = {
+      resourceType: 'QuestionnaireResponse',
+      status: 'in-progress',
+      item: [
+        createRow({ q1: 'no', q2: 'no' }),
+        createRow({ q1: 'yes' }),
+        createRow({ q1: 'yes', q2: 'yes' })
+      ]
+    };
+    const { container } = render(
+      <SmartFormsRenderer
+        questionnaire={createRowsQuestionnaire(false)}
+        questionnaireResponse={savedResponse}
+      />
+    );
+
+    await waitFor(() => expect(inputs(container, 'q1')).toHaveLength(3));
+    await waitFor(() => expect(inputs(container, 'any-target')).toHaveLength(2));
+    expect(inputs(container, 'all-target')).toHaveLength(1);
+
+    const { repeatItems } = questionnaireStore.getState().enableWhenItems;
+    expect(repeatItems['any-target'].enabledIndexes).toEqual([false, true, true]);
+    expect(repeatItems['all-target'].enabledIndexes).toEqual([false, false, true]);
+
+    // The state of the remaining rows still follows them after the first row is removed
+    fireEvent.click(buttons(container, /remove item/i)[0]);
+    await waitFor(() => expect(inputs(container, 'q1')).toHaveLength(2));
+    expect(inputs(container, 'any-target')).toHaveLength(2);
+    expect(inputs(container, 'all-target')).toHaveLength(1);
   });
 });
