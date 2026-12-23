@@ -21,6 +21,7 @@ import { removeInternalRepeatIdsRecursive } from './removeRepeatId';
 import type { ComponentType } from 'react';
 import type { QItemOverrideComponentProps, SdcUiOverrideComponentProps } from '../interfaces';
 import { formUpdateQueueStore } from '../stores/formUpdateQueueStore';
+import { answerHasOwnValue } from './answerValue';
 
 /**
  * Parameters for `buildForm()`.
@@ -442,31 +443,13 @@ export function removeInternalIdsFromResponse(
   );
 }
 
-const answerValueKeys: (keyof QuestionnaireResponseItemAnswer)[] = [
-  'valueBoolean',
-  'valueDecimal',
-  'valueInteger',
-  'valueDate',
-  'valueDateTime',
-  'valueTime',
-  'valueString',
-  'valueUri',
-  'valueAttachment',
-  'valueCoding',
-  'valueQuantity',
-  'valueReference'
-];
-
 /**
  * Check if a QuestionnaireResponseItemAnswer has an actual value - any value[x] property or nested items.
  * Returns false for stub answers that only carry an internal answer key e.g. { id: answerKey }, which
  * components emit via createEmptyQrItem() when a field is cleared.
  */
 export function answerHasValue(answer: QuestionnaireResponseItemAnswer): boolean {
-  return (
-    answerValueKeys.some((key) => answer[key] !== undefined) ||
-    (!!answer.item && answer.item.length > 0)
-  );
+  return answerHasOwnValue(answer) || (!!answer.item && answer.item.length > 0);
 }
 
 /**

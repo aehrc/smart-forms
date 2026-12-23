@@ -76,25 +76,7 @@ function SingleItem(props: SingleItemProps) {
         parentIsRepeatGroup ? (parentRepeatGroupIndex ?? null) : null
       );
 
-      if (qItem && qrItem?.answer && qrItem.answer.length > 0) {
-        // Find the matching answer in qrItem by id
-        const matchingAnswer = qrItem.answer.find((ans) => ans.id === newQrItem.answer?.[0]?.id);
-
-        // Create updated newQrItem with the nested items from the matching answer
-        const updatedQrItem = {
-          ...newQrItem,
-          answer: newQrItem.answer?.map((ans) => ({
-            ...ans,
-            ...(matchingAnswer?.item && { item: matchingAnswer.item })
-          }))
-        };
-
-        onQrItemChange(updatedQrItem);
-      } else if (qrItem && qrItem.item && qrItem.item.length > 0) {
-        onQrItemChange({ ...newQrItem, item: qrItem.item });
-      } else {
-        onQrItemChange(newQrItem);
-      }
+      onQrItemChange(carryChildItemsToNewAnswers(qrItem, newQrItem));
     },
     [
       qrItem,
@@ -141,3 +123,38 @@ function SingleItem(props: SingleItemProps) {
 }
 
 export default SingleItem;
+
+/**
+ * A question nests its child items within its answer (answer[].item). The answer components emit a
+ * qrItem without child items, so carry the child items of the current answer over to the new answer.
+ *
+ * Child items stored in item.item (from an older response) are moved into the answer. If the new
+ * qrItem has no answer, the child items are kept in an answer without a value.
+ */
+function carryChildItemsToNewAnswers(
+  qrItem: QuestionnaireResponseItem | null,
+  newQrItem: QuestionnaireResponseItem
+): QuestionnaireResponseItem {
+  const existingAnswers = qrItem?.answer ?? [];
+  const firstAnswerWithItems = existingAnswers.find((answer) => answer.item?.length);
+  const legacyChildItems = qrItem?.item?.length ? qrItem.item : undefined;
+  const matchingAnswer =
+    existingAnswers.find((answer) => answer.id && answer.id === newQrItem.answer?.[0]?.id) ??
+    firstAnswerWithItems;
+  const childItems = matchingAnswer?.item ?? legacyChildItems;
+
+  if (!childItems || childItems.length === 0) {
+    return newQrItem;
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { item, ...newQrItemWithoutItem } = newQrItem;
+  const newAnswers = newQrItem.answer ?? [];
+  return {
+    ...newQrItemWithoutItem,
+    answer:
+      newAnswers.length > 0
+        ? newAnswers.map((answer) => ({ ...answer, item: childItems }))
+        : [{ item: childItems }]
+  };
+}

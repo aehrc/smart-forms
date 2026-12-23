@@ -251,6 +251,32 @@ describe('enableWhen utils - Phase 1', () => {
       expect(result).toBe(false);
     });
 
+    it('should return false for exists operator with a value-less stub answer', () => {
+      const enableWhen: QuestionnaireItemEnableWhen = {
+        question: 'test-question',
+        operator: 'exists',
+        answerBoolean: true
+      };
+
+      const answer: QuestionnaireResponseItemAnswer = { id: 'answer-key' };
+
+      expect(isEnabledAnswerTypeSwitcher(enableWhen, answer)).toBe(false);
+    });
+
+    it('should return false for exists operator with an answer that only holds child items', () => {
+      const enableWhen: QuestionnaireItemEnableWhen = {
+        question: 'test-question',
+        operator: 'exists',
+        answerBoolean: true
+      };
+
+      const answer: QuestionnaireResponseItemAnswer = {
+        item: [{ linkId: 'child-question', answer: [{ valueString: 'child-value' }] }]
+      };
+
+      expect(isEnabledAnswerTypeSwitcher(enableWhen, answer)).toBe(false);
+    });
+
     it('should handle answerString type switcher', () => {
       const enableWhen: QuestionnaireItemEnableWhen = {
         question: 'test-question',
@@ -723,6 +749,36 @@ describe('enableWhen utils - Phase 1', () => {
       expect(result).toEqual({
         'question-1': [{ valueString: 'initial-value' }],
         'question-2': [{ valueBoolean: true }]
+      });
+    });
+
+    it('should extract answers from child items nested within an answer (#2228)', () => {
+      const questionnaireResponse: QuestionnaireResponse = {
+        resourceType: 'QuestionnaireResponse',
+        status: 'in-progress',
+        item: [
+          {
+            linkId: 'parent-question',
+            answer: [
+              {
+                valueString: 'parent-value',
+                item: [{ linkId: 'child-question', answer: [{ valueBoolean: true }] }]
+              }
+            ]
+          }
+        ]
+      };
+
+      const linkedQuestionsMap = {
+        'parent-question': ['item-1'],
+        'child-question': ['item-2']
+      };
+
+      const result = readInitialAnswers(questionnaireResponse, linkedQuestionsMap);
+
+      expect(result).toEqual({
+        'parent-question': questionnaireResponse.item![0].answer,
+        'child-question': [{ valueBoolean: true }]
       });
     });
 

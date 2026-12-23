@@ -26,7 +26,7 @@ import type {
 } from 'fhir/r4';
 import { getQrItemsIndex, mapQItemsIndex } from './mapItem';
 import type { EnableWhenExpressions, EnableWhenItems } from '../interfaces/enableWhen.interface';
-import { answerHasValue } from './manageForm';
+import { answerHasOwnValue } from './answerValue';
 import { isItemHidden } from './qItem';
 import {
   getDecimalPrecision,
@@ -331,11 +331,6 @@ function validateItemRecursive(params: ValidateItemRecursiveParams) {
   // Recursively validate groups with child items
   const childQItems = qItem.item;
   if (childQItems && childQItems.length > 0) {
-    const childQrItems = qrItem?.item ?? [];
-
-    const indexMap = mapQItemsIndex(qItem);
-    const qrItemsByIndex = getQrItemsIndex(childQItems, childQrItems, indexMap);
-
     // Check if group is required and has no answers
     if (qItem.type === 'group' && qItem.required) {
       if (!qrItem.item || qrItem.item?.length === 0) {
@@ -351,36 +346,22 @@ function validateItemRecursive(params: ValidateItemRecursiveParams) {
       }
     }
 
-    // Loop through child items
-    for (const [index, childQItem] of childQItems.entries()) {
-      const childLocationExpression = `${locationExpression}.item`;
-      let childQRItem = qrItemsByIndex[index] ?? {
-        linkId: childQItem.linkId,
-        text: childQItem.text
-      };
-
-      if (Array.isArray(childQRItem)) {
-        childQRItem = {
-          linkId: childQItem.linkId,
-          text: childQItem.text,
-          item: childQRItem
-        };
+    // A group nests its child items within item.item, a question within each answer (answer[].item).
+    // The child items of a question without answers are validated as empty - they are shown in the
+    // form whether or not the question is answered.
+    const answers = qItem.type === 'group' ? [] : (qrItem.answer ?? []);
+    if (answers.length > 0) {
+      for (const [answerIndex, answer] of answers.entries()) {
+        validateChildItemsRecursive(
+          { ...params, locationExpression: `${locationExpression}.answer[${answerIndex}].item` },
+          answer.item ?? []
+        );
       }
-
-      validateItemRecursive({
-        qItem: childQItem,
-        qrItem: childQRItem,
-        qrItemIndex: index,
-        locationExpression: childLocationExpression,
-        invalidItems: invalidItems,
-        enableWhenIsActivated,
-        enableWhenItems,
-        enableWhenExpressions,
-        enableWhenAsReadOnly,
-        isRepeatGroupInstance: false,
-        // Propagate the enclosing repeat instance path unchanged to descendants
-        repeatInstancePath
-      });
+    } else {
+      validateChildItemsRecursive(
+        { ...params, locationExpression: `${locationExpression}.item` },
+        qrItem.item ?? []
+      );
     }
   }
 
@@ -391,6 +372,61 @@ function validateItemRecursive(params: ValidateItemRecursiveParams) {
 
   // Validate the item, note that this can be either a group or a non-group
   validateSingleItem(qItem, qrItem, invalidItems, locationExpression, repeatInstancePath);
+}
+
+/**
+ * Validate the child items of params.qItem, given the qrItems they are stored in.
+ * params.locationExpression is the location of those child qrItems.
+ */
+function validateChildItemsRecursive(
+  params: ValidateItemRecursiveParams,
+  childQrItems: QuestionnaireResponseItem[]
+) {
+  const {
+    qItem,
+    invalidItems,
+    enableWhenIsActivated,
+    enableWhenItems,
+    enableWhenExpressions,
+    enableWhenAsReadOnly,
+    repeatInstancePath
+  } = params;
+  const childLocationExpression = params.locationExpression;
+  const childQItems = qItem.item ?? [];
+
+  const indexMap = mapQItemsIndex(qItem);
+  const qrItemsByIndex = getQrItemsIndex(childQItems, childQrItems, indexMap);
+
+  // Loop through child items
+  for (const [index, childQItem] of childQItems.entries()) {
+    let childQRItem = qrItemsByIndex[index] ?? {
+      linkId: childQItem.linkId,
+      text: childQItem.text
+    };
+
+    if (Array.isArray(childQRItem)) {
+      childQRItem = {
+        linkId: childQItem.linkId,
+        text: childQItem.text,
+        item: childQRItem
+      };
+    }
+
+    validateItemRecursive({
+      qItem: childQItem,
+      qrItem: childQRItem,
+      qrItemIndex: index,
+      locationExpression: childLocationExpression,
+      invalidItems: invalidItems,
+      enableWhenIsActivated,
+      enableWhenItems,
+      enableWhenExpressions,
+      enableWhenAsReadOnly,
+      isRepeatGroupInstance: false,
+      // Propagate the enclosing repeat instance path unchanged to descendants
+      repeatInstancePath
+    });
+  }
 }
 
 function validateRepeatGroupRecursive(params: ValidateItemRecursiveParams) {
@@ -511,7 +547,8 @@ function validateSingleItem(
 
 /**
  * Check if an answer array is effectively empty (no answers, all string answers are empty/whitespace-only,
- * or all answers are value-less stubs e.g. { id: answerKey } left behind by clearing a field or an empty repeat instance)
+ * or all answers are value-less stubs e.g. { id: answerKey } left behind by clearing a field or an empty repeat instance,
+ * or answers that only hold the question's child items)
  */
 function isAnswerEffectivelyEmpty(answers: QuestionnaireResponseItemAnswer[]): boolean {
   if (!answers || answers.length === 0) {
@@ -524,8 +561,9 @@ function isAnswerEffectivelyEmpty(answers: QuestionnaireResponseItemAnswer[]): b
       return answer.valueString.trim() === '';
     }
 
-    // For other answer types, they're empty if they have no value[x] or nested items
-    return !answerHasValue(answer);
+    // For other answer types, they're empty if they have no value[x]. An answer that only holds the
+    // question's child items (answer.item) does not answer the question itself.
+    return !answerHasOwnValue(answer);
   });
 }
 

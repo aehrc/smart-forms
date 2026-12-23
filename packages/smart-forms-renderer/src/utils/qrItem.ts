@@ -68,7 +68,8 @@ export function createEmptyQrGroup(qItem: QuestionnaireItem): QuestionnaireRespo
 }
 
 /**
- * Create an empty repeat qrItem from a given repeat qItem
+ * Create an empty qrItem for a question whose child items are filled in before it is answered.
+ * A question nests its child items within its answers (answer[].item), so it has no item.item.
  *
  * @author Clinton Gillespie
  */
@@ -76,8 +77,7 @@ export function createEmptyRepeatNestedItems(qItem: QuestionnaireItem): Question
   return {
     linkId: qItem.linkId,
     text: qItem.text,
-    answer: [],
-    item: []
+    answer: []
   };
 }
 
