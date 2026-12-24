@@ -5,6 +5,13 @@ This log documents changes for [@aehrc/sdc-populate](https://www.npmjs.com/packa
 
 Changelog only includes changes from version 4.0.0 onwards.
 
+## [4.7.4] - 2026-12-24
+### Fixed
+- Fixed a question's populated child items being placed in `item.item` next to `answer`. As FHIR R4 requires, they are now nested within each of the question's answers (`answer[].item`). If the question gets no answer, its populated child items are kept in an answer without a value. See issue [#2229](https://github.com/aehrc/smart-forms/issues/2229)
+- Fixed `initialExpression` and `itemPopulationContext` expressions in other languages (e.g. CQL, `application/x-fhir-query`) being evaluated as FHIRPath. Only `text/fhirpath` expressions are evaluated now, and each skipped expression gives a not-supported warning. `initialExpression`s that use the variable of a skipped `itemPopulationContext` are not evaluated. See issue [#2164](https://github.com/aehrc/smart-forms/issues/2164)
+- Fixed FHIRPath embeddings in `x-fhir-query` expressions being replaced through an unescaped regular expression. Embeddings containing characters such as `(`, `)`, `|` or `+` could fail population or rewrite other queries. Embeddings are now replaced as literal text, and their values are percent-encoded in the query string. See issue [#2163](https://github.com/aehrc/smart-forms/issues/2163)
+- Fixed item-level FHIRPath variables never being evaluated when the Questionnaire has no root extensions. See issue [#2162](https://github.com/aehrc/smart-forms/issues/2162)
+
 ## [4.7.3] - 2026-12-03
 ### Fixed
 - Fixed `$populate` ignoring `answerOption.initialSelected`, so defaults were lost whenever a form was pre-populated. An `initialExpression` that yields a value still takes precedence. See issue [#2195](https://github.com/aehrc/smart-forms/issues/2195)

@@ -11,6 +11,20 @@ For changelogs of other libraries, please refer to their respective repositories
 
 Changelog only includes changes from version 0.36.0 onwards.
 
+## [1.7.0] - 2026-12-24
+### Changed
+- `buildForm()` now resolves to `true` when it built the form, and to `false` when a newer `buildForm()` call replaced it before it finished. Previously it resolved to `undefined`. See issue [#2260](https://github.com/aehrc/smart-forms/issues/2260)
+- Repeat group instances and the answers of repeating questions now get an internal `id` in the response store, so they can be matched to their rows when the response changes. `getResponse()` removes these ids. See issue [#2218](https://github.com/aehrc/smart-forms/issues/2218)
+### Fixed
+- Fixed a `buildForm()` call that finished after a later call overwriting the newer form. The most recent call now wins: an earlier call stops writing to the stores, and form updates made on the previous form (queued, in progress, or made while the new form builds) are discarded. A failed build no longer leaves a half-built form. `useBuildForm` and `useInitialiseForm` keep reporting that they are building until the latest build finishes, and `useBuildForm` now reports building again when it starts a later build. A new form also starts with an empty change history. See issue [#2260](https://github.com/aehrc/smart-forms/issues/2260)
+- Fixed repeating items, repeat groups and group tables not showing answers that change after the first render (e.g. from a `calculatedExpression` or repopulation). A later edit also overwrote those answers. They are now rendered from the response. `calculatedExpression` values are now applied to each repeat group instance, instead of collapsing all instances into one. Also fixed unselecting several group table rows leaving some rows behind and removing answers after the table. See issue [#2218](https://github.com/aehrc/smart-forms/issues/2218)
+- Fixed a question's child items, nested within its answers (`answer[].item`), being dropped by `calculatedExpression`, missed by validation, enableWhen and observation-based extraction, and not cleaned up on save. An answer that only holds child items no longer counts as answering its question for required validation and enableWhen `exists`. See issue [#2228](https://github.com/aehrc/smart-forms/issues/2228)
+- Fixed `enableBehavior: all` behaving like `any` for questions inside a repeating group. See issue [#2278](https://github.com/aehrc/smart-forms/issues/2278)
+- Fixed enableWhen comparing a coded answer by its code alone. If the enableWhen `answerCoding` has a `system`, the answer's system must now also match. See issue [#2281](https://github.com/aehrc/smart-forms/issues/2281)
+- Fixed enableWhen inside a repeat group using another instance's answers after a repeat group instance was removed. See issue [#2270](https://github.com/aehrc/smart-forms/issues/2270)
+- Fixed a new blank repeat group instance keeping the `enableWhenExpression` state of the removed instance after the only instance was removed. See issue [#2288](https://github.com/aehrc/smart-forms/issues/2288)
+- `targetConstraint` and `answerOptionsToggleExpression` expressions in a language other than `text/fhirpath` are now skipped with a console warning, instead of being evaluated as FHIRPath. See issue [#2164](https://github.com/aehrc/smart-forms/issues/2164)
+
 ## [1.6.0] - 2026-12-03
 ### Added
 - Added a `fetchTerminologyCallback` option, set via `terminologyServerStore.getState().setRequestOptions()`, so hosts without a browser `fetch` (e.g. React Native) can route the renderer's terminology requests through their own HTTP client. `setRequestOptions()` also accepts `requestTimeoutMs` (default 5000) for value set expansion during form build. See issue [#2060](https://github.com/aehrc/smart-forms/issues/2060)

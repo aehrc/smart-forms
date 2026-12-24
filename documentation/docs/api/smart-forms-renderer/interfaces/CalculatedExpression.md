@@ -4,6 +4,14 @@ CalculatedExpression interface
 
 ## Properties
 
+### appliedInstanceIds?
+
+> `optional` **appliedInstanceIds**: `string`[]
+
+For an item in a repeating group, the ids of the group instances the value has been applied to - written into, or left alone because the instance already had an answer or the value was empty. Instances not listed get the current value written into them
+
+***
+
 ### expression
 
 > **expression**: `string`

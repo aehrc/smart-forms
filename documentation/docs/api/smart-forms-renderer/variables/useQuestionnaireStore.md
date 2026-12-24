@@ -56,11 +56,11 @@ This is the React version of the store which can be used as React hooks in React
 
 #### use.buildSourceQuestionnaire()
 
-> **buildSourceQuestionnaire**: () => (`questionnaire`, `questionnaireResponse?`, `additionalContext?`, `terminologyServerUrl?`, `readOnly?`, `qItemOverrideComponents?`, `sdcUiOverrideComponents?`) => `Promise`\<`void`\>
+> **buildSourceQuestionnaire**: () => (`questionnaire`, `questionnaireResponse?`, `additionalContext?`, `terminologyServerUrl?`, `readOnly?`, `qItemOverrideComponents?`, `sdcUiOverrideComponents?`, `signal?`) => `Promise`\<`void`\>
 
 ##### Returns
 
-> (`questionnaire`, `questionnaireResponse?`, `additionalContext?`, `terminologyServerUrl?`, `readOnly?`, `qItemOverrideComponents?`, `sdcUiOverrideComponents?`): `Promise`\<`void`\>
+> (`questionnaire`, `questionnaireResponse?`, `additionalContext?`, `terminologyServerUrl?`, `readOnly?`, `qItemOverrideComponents?`, `sdcUiOverrideComponents?`, `signal?`): `Promise`\<`void`\>
 
 ###### Parameters
 
@@ -73,6 +73,7 @@ This is the React version of the store which can be used as React hooks in React
 | `readOnly?` | `boolean` |
 | `qItemOverrideComponents?` | `Record`\<`string`, `ComponentType`\<[`QItemOverrideComponentProps`](../interfaces/QItemOverrideComponentProps.md)\>\> |
 | `sdcUiOverrideComponents?` | `Record`\<`string`, `ComponentType`\<[`SdcUiOverrideComponentProps`](../interfaces/SdcUiOverrideComponentProps.md)\>\> |
+| `signal?` | `AbortSignal` |
 
 ###### Returns
 
@@ -492,11 +493,11 @@ This is the React version of the store which can be used as React hooks in React
 
 #### use.updateExpressions()
 
-> **updateExpressions**: () => (`updatedResponse`, `isInitialUpdate`) => `Promise`\<`void`\>
+> **updateExpressions**: () => (`updatedResponse`, `isInitialUpdate`, `signal?`) => `Promise`\<`void`\>
 
 ##### Returns
 
-> (`updatedResponse`, `isInitialUpdate`): `Promise`\<`void`\>
+> (`updatedResponse`, `isInitialUpdate`, `signal?`): `Promise`\<`void`\>
 
 ###### Parameters
 
@@ -504,6 +505,7 @@ This is the React version of the store which can be used as React hooks in React
 | ------ | ------ |
 | `updatedResponse` | `QuestionnaireResponse` |
 | `isInitialUpdate` | `boolean` |
+| `signal?` | `AbortSignal` |
 
 ###### Returns
 
