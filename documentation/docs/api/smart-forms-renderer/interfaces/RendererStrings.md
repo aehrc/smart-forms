@@ -470,7 +470,7 @@ Terminology autocomplete message shown when the query returns no results.
 
 > **terminologyServerFetchError**: `string`
 
-Shown when the terminology server errors while expanding a value set. Supports `{valueSet}`.
+Shown when the terminology server errors while expanding a value set. The default omits the ValueSet URL; custom strings can still use `{valueSet}`.
 
 ***
 
