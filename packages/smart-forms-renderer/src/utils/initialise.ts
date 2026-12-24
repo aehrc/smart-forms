@@ -382,6 +382,7 @@ export async function initialiseFormFromResponse(params: initialFormFromResponse
   let updatedFhirPathContext = {};
 
   const { initialisedItems, linkedQuestions } = assignPopulatedAnswersToEnableWhen(
+    sourceQuestionnaire,
     enableWhenItems,
     questionnaireResponse
   );

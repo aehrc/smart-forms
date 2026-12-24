@@ -636,7 +636,11 @@ export const questionnaireStore = createStore<QuestionnaireStoreType>()((set, ge
       const {
         initialisedItems: initialisedEnableWhenItems,
         linkedQuestions: initialisedEnableWhenLinkedQuestions
-      } = assignPopulatedAnswersToEnableWhen(enableWhenItems, lastUpdatedResponse);
+      } = assignPopulatedAnswersToEnableWhen(
+        sourceQuestionnaire,
+        enableWhenItems,
+        lastUpdatedResponse
+      );
       otherExpressionsToUpdate.enableWhenItems = initialisedEnableWhenItems;
       otherExpressionsToUpdate.enableWhenLinkedQuestions = initialisedEnableWhenLinkedQuestions;
     }

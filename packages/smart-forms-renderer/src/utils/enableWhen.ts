@@ -17,6 +17,7 @@
 
 import type {
   Quantity,
+  Questionnaire,
   QuestionnaireItemEnableWhen,
   QuestionnaireResponse,
   QuestionnaireResponseItem,
@@ -28,6 +29,7 @@ import type {
   EnableWhenSingleItemProperties
 } from '../interfaces/enableWhen.interface';
 import { answerHasOwnValue } from './answerValue';
+import { getRepeatGroupParentItem } from './misc';
 
 /**
  * Create a linkedQuestionsMap that contains linked items of enableWhen items
@@ -442,6 +444,7 @@ export function checkItemIsEnabledRepeat(
 }
 
 export function assignPopulatedAnswersToEnableWhen(
+  questionnaire: Questionnaire,
   items: EnableWhenItems,
   questionnaireResponse: QuestionnaireResponse
 ): { initialisedItems: EnableWhenItems; linkedQuestions: Record<string, string[]> } {
@@ -454,7 +457,72 @@ export function assignPopulatedAnswersToEnableWhen(
       ? setInitialAnswers(initialAnswers, items, linkedQuestions)
       : items;
 
-  return { initialisedItems, linkedQuestions };
+  return {
+    initialisedItems: setInitialRepeatAnswers(
+      questionnaire,
+      initialisedItems,
+      questionnaireResponse
+    ),
+    linkedQuestions
+  };
+}
+
+/**
+ * Set the answers of each repeating group instance into the enableWhen items inside that group.
+ * Every instance is evaluated, as an item can also be enabled by an unanswered question.
+ * Groups nested inside another repeating group are skipped, as enabledIndexes has no outer index.
+ */
+function setInitialRepeatAnswers(
+  questionnaire: Questionnaire,
+  items: EnableWhenItems,
+  questionnaireResponse: QuestionnaireResponse
+): EnableWhenItems {
+  const updatedItems = structuredClone(items);
+
+  for (const repeatItem of Object.values(updatedItems.repeatItems)) {
+    if (getRepeatGroupParentItem(questionnaire, repeatItem.parentLinkId)) {
+      continue;
+    }
+
+    const instances = findResponseItems(questionnaireResponse.item, repeatItem.parentLinkId);
+    if (instances.length === 0) {
+      continue;
+    }
+
+    for (const linkedItem of repeatItem.linked) {
+      linkedItem.answers = [];
+      instances.forEach((instance, index) => {
+        const [linkedQrItem] = findResponseItems(instance.item, linkedItem.enableWhen.question);
+        const answer = linkedQrItem?.answer?.[0];
+        if (answer) {
+          linkedItem.answers[index] = answer;
+        }
+      });
+    }
+
+    repeatItem.enabledIndexes = instances.map((_, index) =>
+      checkItemIsEnabledRepeat(repeatItem, index)
+    );
+  }
+
+  return updatedItems;
+}
+
+// Find all response items with the linkId, including those nested within answers
+function findResponseItems(
+  qrItems: QuestionnaireResponseItem[] | undefined,
+  linkId: string
+): QuestionnaireResponseItem[] {
+  return (qrItems ?? []).flatMap((qrItem) => {
+    if (qrItem.linkId === linkId) {
+      return [qrItem];
+    }
+
+    return [
+      ...findResponseItems(qrItem.item, linkId),
+      ...(qrItem.answer ?? []).flatMap((answer) => findResponseItems(answer.item, linkId))
+    ];
+  });
 }
 
 function initialiseUnansweredBooleans(items: EnableWhenItems): EnableWhenItems {
