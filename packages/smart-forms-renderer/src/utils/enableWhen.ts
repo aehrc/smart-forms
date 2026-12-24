@@ -136,14 +136,29 @@ export function isEnabledAnswerTypeSwitcher(
   }
 
   if (enableWhen.answerQuantity && answer.valueQuantity) {
-    return answerOperatorSwitcher(
-      enableWhen.answerQuantity,
-      answer.valueQuantity,
-      enableWhen.operator
-    );
+    const expected = enableWhen.answerQuantity;
+    const actual = answer.valueQuantity;
+    if (typeof expected.value !== 'number' || typeof actual.value !== 'number') {
+      return false;
+    }
+
+    // Values are only comparable in the same unit - units are not converted
+    if (!quantityUnitsMatch(expected, actual) || expected.comparator !== actual.comparator) {
+      return enableWhen.operator === '!=';
+    }
+    return answerOperatorSwitcher(expected.value, actual.value, enableWhen.operator);
   }
 
   return false;
+}
+
+// Compare coded units by system and code, otherwise by their display unit
+function quantityUnitsMatch(expected: Quantity, actual: Quantity): boolean {
+  if (expected.code !== undefined && actual.code !== undefined) {
+    return expected.code === actual.code && expected.system === actual.system;
+  }
+
+  return expected.unit === actual.unit;
 }
 
 /**
@@ -152,8 +167,8 @@ export function isEnabledAnswerTypeSwitcher(
  * @author Sean Fong
  */
 function answerOperatorSwitcher(
-  expected: boolean | string | number | Quantity,
-  value: boolean | string | number | Quantity | QuestionnaireResponseItemAnswer,
+  expected: boolean | string | number,
+  value: boolean | string | number | QuestionnaireResponseItemAnswer,
   operator: QuestionnaireItemEnableWhen['operator']
 ): boolean {
   switch (operator) {
