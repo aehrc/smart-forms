@@ -490,10 +490,10 @@ function initialiseUnansweredBooleans(items: EnableWhenItems): EnableWhenItems {
 
 // Internal functions
 function evaluateNonExistentAnswers(enableWhen: QuestionnaireItemEnableWhen) {
-  const unansweredBoolean =
-    typeof enableWhen.answerBoolean === 'boolean' && enableWhen.operator === '!=';
+  // No answer is equal to the enableWhen answer, whatever its type
+  const isNotEqual = enableWhen.operator === '!=';
   const unExistingAnswer = enableWhen.answerBoolean === false && enableWhen.operator === 'exists';
-  return unansweredBoolean || unExistingAnswer;
+  return isNotEqual || unExistingAnswer;
 }
 
 function evaluateEnableBehaviour(

@@ -1469,6 +1469,64 @@ describe('enableWhen utils - Phase 1', () => {
     });
   });
 
+  describe('operator "!=" on an unanswered question (#2280)', () => {
+    const conditions: Omit<QuestionnaireItemEnableWhen, 'question' | 'operator'>[] = [
+      { answerBoolean: true },
+      { answerDecimal: 1.5 },
+      { answerInteger: 1 },
+      { answerDate: '2026-01-01' },
+      { answerDateTime: '2026-01-01T00:00:00Z' },
+      { answerTime: '12:00:00' },
+      { answerString: 'never' },
+      { answerCoding: { system: 'http://example.org/smoking', code: 'never' } },
+      { answerQuantity: { value: 1, unit: 'kg' } }
+    ];
+
+    it.each(conditions)('is enabled when the form opens and when checked: %j', (condition) => {
+      const enableWhen = { question: 'q1', operator: '!=', ...condition } as const;
+      const items: EnableWhenItems = {
+        singleItems: { single: { isEnabled: false, linked: [{ enableWhen }] } },
+        repeatItems: {
+          repeat: {
+            parentLinkId: 'parent',
+            enabledIndexes: [false],
+            linked: [{ enableWhen, parentLinkId: 'parent', answers: [] }]
+          }
+        }
+      };
+
+      expect(checkItemIsEnabledSingle(items.singleItems.single)).toBe(true);
+      expect(checkItemIsEnabledRepeat(items.repeatItems.repeat, 0)).toBe(true);
+
+      const { initialisedItems } = assignPopulatedAnswersToEnableWhen(items, {
+        resourceType: 'QuestionnaireResponse',
+        status: 'in-progress'
+      });
+      expect(initialisedItems.singleItems.single.isEnabled).toBe(true);
+      expect(initialisedItems.repeatItems.repeat.enabledIndexes).toEqual([true]);
+    });
+
+    it.each(['=', '>', '<', '>=', '<='] as const)('operator "%s" stays disabled', (operator) => {
+      const enableWhen = { question: 'q1', operator, answerInteger: 1 };
+      expect(checkItemIsEnabledSingle({ isEnabled: false, linked: [{ enableWhen }] })).toBe(false);
+    });
+
+    it('is disabled once the question is answered with the enableWhen answer', () => {
+      const enableWhen = { question: 'q1', operator: '!=', answerString: 'never' } as const;
+      const items: EnableWhenItems = {
+        singleItems: { single: { isEnabled: true, linked: [{ enableWhen }] } },
+        repeatItems: {}
+      };
+
+      updateEnableWhenItemAnswer(items, ['single'], 'q1', [{ valueString: 'never' }], null);
+      expect(items.singleItems.single.isEnabled).toBe(false);
+
+      // Clearing the answer enables it again
+      updateEnableWhenItemAnswer(items, ['single'], 'q1', undefined, null);
+      expect(items.singleItems.single.isEnabled).toBe(true);
+    });
+  });
+
   describe('Additional edge cases for better coverage', () => {
     it('should handle exists operator with false expectation for non-existent answers', () => {
       const enableWhen: QuestionnaireItemEnableWhen = {
