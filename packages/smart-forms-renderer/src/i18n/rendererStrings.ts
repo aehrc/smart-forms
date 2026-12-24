@@ -107,7 +107,7 @@ export interface RendererStrings {
   unableToLoadForm: string;
   /** Fallback shown when an unsupported group item is encountered. */
   somethingWentWrong: string;
-  /** Shown when the terminology server errors while expanding a value set. Supports `{valueSet}`. */
+  /** Shown when the terminology server errors while expanding a value set. The default omits the ValueSet URL; custom strings can still use `{valueSet}`. */
   terminologyServerFetchError: string;
   /** Shown when one or more coded answerOptions have no display and were hidden from the list. */
   answerOptionDisplayUnavailable: string;
@@ -233,8 +233,7 @@ export const defaultRendererStrings: RendererStrings = {
   autocompleteTypeToSearch: 'Type to search...',
   unableToLoadForm: 'Unable to load form',
   somethingWentWrong: 'Something went wrong here',
-  terminologyServerFetchError:
-    'There was an error fetching options from the terminology server for {valueSet}',
+  terminologyServerFetchError: 'Unable to load the options for this question right now',
   answerOptionDisplayUnavailable: 'Some items in this list were not able to be displayed',
   clear: 'Clear',
   removeItem: 'Remove item',
