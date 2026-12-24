@@ -19,6 +19,7 @@
  */
 
 import type {
+  Questionnaire,
   QuestionnaireItemEnableWhen,
   QuestionnaireResponse,
   // QuestionnaireResponseItem,
@@ -1366,6 +1367,8 @@ describe('enableWhen utils - Phase 1', () => {
   });
 
   describe('assignPopulatedAnswersToEnableWhen', () => {
+    const questionnaire: Questionnaire = { resourceType: 'Questionnaire', status: 'draft' };
+
     it('should return initialized items and linked questions', () => {
       const items: EnableWhenItems = {
         singleItems: {
@@ -1396,7 +1399,11 @@ describe('enableWhen utils - Phase 1', () => {
         ]
       };
 
-      const result = assignPopulatedAnswersToEnableWhen(items, questionnaireResponse);
+      const result = assignPopulatedAnswersToEnableWhen(
+        questionnaire,
+        items,
+        questionnaireResponse
+      );
 
       expect(result.linkedQuestions).toEqual({ q1: ['item-1'] });
       expect(result.initialisedItems.singleItems['item-1'].isEnabled).toBe(true);
@@ -1426,7 +1433,11 @@ describe('enableWhen utils - Phase 1', () => {
         status: 'in-progress'
       };
 
-      const result = assignPopulatedAnswersToEnableWhen(items, questionnaireResponse);
+      const result = assignPopulatedAnswersToEnableWhen(
+        questionnaire,
+        items,
+        questionnaireResponse
+      );
 
       expect(result.linkedQuestions).toEqual({ q1: ['item-1'] });
       expect(result.initialisedItems.singleItems['item-1'].isEnabled).toBe(true);
@@ -1459,7 +1470,11 @@ describe('enableWhen utils - Phase 1', () => {
         status: 'in-progress'
       };
 
-      const result = assignPopulatedAnswersToEnableWhen(items, questionnaireResponse);
+      const result = assignPopulatedAnswersToEnableWhen(
+        questionnaire,
+        items,
+        questionnaireResponse
+      );
 
       expect(result.linkedQuestions).toEqual({ q1: ['repeat-item'] });
       expect(result.initialisedItems.repeatItems['repeat-item'].enabledIndexes).toEqual([

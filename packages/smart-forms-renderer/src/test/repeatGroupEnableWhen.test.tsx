@@ -363,4 +363,30 @@ describe('enableWhen inside a repeating group when the form opens with answers',
     expect(inputs(container, 'any-target')).toHaveLength(2);
     expect(inputs(container, 'all-target')).toHaveLength(1);
   });
+
+  test('a group nested in another repeating group does not take the state of other outer rows', async () => {
+    const createOuterRow = (q1: string): QuestionnaireResponseItem => ({
+      linkId: 'outer',
+      item: [createRow({ q1 })]
+    });
+    const { item: rowItems, ...rest } = createRowsQuestionnaire(false);
+    const { container } = render(
+      <SmartFormsRenderer
+        questionnaire={{
+          ...rest,
+          item: [{ linkId: 'outer', type: 'group', text: 'Outer', repeats: true, item: rowItems }]
+        }}
+        questionnaireResponse={{
+          resourceType: 'QuestionnaireResponse',
+          status: 'in-progress',
+          item: [createOuterRow('yes'), createOuterRow('no')]
+        }}
+      />
+    );
+
+    await waitFor(() =>
+      expect(inputs(container, 'q1').map((input) => input.value)).toEqual(['yes', 'no'])
+    );
+    expect(inputs(container, 'any-target')).toHaveLength(0);
+  });
 });

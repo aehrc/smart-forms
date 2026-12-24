@@ -17,6 +17,7 @@
 
 import type {
   Quantity,
+  Questionnaire,
   QuestionnaireItemEnableWhen,
   QuestionnaireResponse,
   QuestionnaireResponseItem,
@@ -28,6 +29,7 @@ import type {
   EnableWhenSingleItemProperties
 } from '../interfaces/enableWhen.interface';
 import { answerHasOwnValue } from './answerValue';
+import { getRepeatGroupParentItem } from './misc';
 
 /**
  * Create a linkedQuestionsMap that contains linked items of enableWhen items
@@ -442,6 +444,7 @@ export function checkItemIsEnabledRepeat(
 }
 
 export function assignPopulatedAnswersToEnableWhen(
+  questionnaire: Questionnaire,
   items: EnableWhenItems,
   questionnaireResponse: QuestionnaireResponse
 ): { initialisedItems: EnableWhenItems; linkedQuestions: Record<string, string[]> } {
@@ -455,7 +458,11 @@ export function assignPopulatedAnswersToEnableWhen(
       : items;
 
   return {
-    initialisedItems: setInitialRepeatAnswers(initialisedItems, questionnaireResponse),
+    initialisedItems: setInitialRepeatAnswers(
+      questionnaire,
+      initialisedItems,
+      questionnaireResponse
+    ),
     linkedQuestions
   };
 }
@@ -463,14 +470,20 @@ export function assignPopulatedAnswersToEnableWhen(
 /**
  * Set the answers of each repeating group instance into the enableWhen items inside that group.
  * Every instance is evaluated, as an item can also be enabled by an unanswered question.
+ * Groups nested inside another repeating group are skipped, as enabledIndexes has no outer index.
  */
 function setInitialRepeatAnswers(
+  questionnaire: Questionnaire,
   items: EnableWhenItems,
   questionnaireResponse: QuestionnaireResponse
 ): EnableWhenItems {
   const updatedItems = structuredClone(items);
 
   for (const repeatItem of Object.values(updatedItems.repeatItems)) {
+    if (getRepeatGroupParentItem(questionnaire, repeatItem.parentLinkId)) {
+      continue;
+    }
+
     const instances = findResponseItems(questionnaireResponse.item, repeatItem.parentLinkId);
     if (instances.length === 0) {
       continue;
