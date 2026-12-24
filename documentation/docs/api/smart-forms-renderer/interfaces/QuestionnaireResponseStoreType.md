@@ -10,7 +10,7 @@ Methods are usually used internally, but it is possible to use them externally t
 
 > **buildSourceResponse**: (`response`) => `void`
 
-Used to build the source response when the form is first initialised
+Used to build the source response when the form is first initialised. Clears formChangesHistory
 
 #### Parameters
 
@@ -134,7 +134,7 @@ Used to set a saved response as the current response
 
 > **sourceResponse**: `QuestionnaireResponse`
 
-The original response created when the form is first initialised i.e. empty, pre-populated, opened saved draft
+The original response created when the form is first initialised i.e. empty, pre-populated, opened saved draft. It is kept as given, without the internal ids `updatableResponse` has
 
 ***
 
@@ -142,7 +142,7 @@ The original response created when the form is first initialised i.e. empty, pre
 
 > **updatableResponse**: `QuestionnaireResponse`
 
-The current state of the response that is being updated via form fields
+The current state of the response that is being updated via form fields. Every repeating group instance has an internal `item.id` and every answer of a repeating question an internal `answer.id` (see `assignRepeatIds()`), which `getResponse()` removes
 
 ***
 

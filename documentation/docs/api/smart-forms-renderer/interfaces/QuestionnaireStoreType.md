@@ -51,9 +51,9 @@ Key-value pair of answer options toggle expressions `Record<linkId, array of ans
 
 ### buildSourceQuestionnaire()
 
-> **buildSourceQuestionnaire**: (`questionnaire`, `questionnaireResponse?`, `additionalContext?`, `terminologyServerUrl?`, `readOnly?`, `qItemOverrideComponents?`, `sdcUiOverrideComponents?`) => `Promise`\<`void`\>
+> **buildSourceQuestionnaire**: (`questionnaire`, `questionnaireResponse?`, `additionalContext?`, `terminologyServerUrl?`, `readOnly?`, `qItemOverrideComponents?`, `sdcUiOverrideComponents?`, `signal?`) => `Promise`\<`void`\>
 
-Used to build the source questionnaire with the provided questionnaire and optionally questionnaire response, additional variables, terminology server url and readyOnly flag
+Used to build the source questionnaire with the provided questionnaire and optionally questionnaire response, additional variables, terminology server url and readyOnly flag. If the optional signal is aborted before the build finishes, the store is left unchanged
 
 #### Parameters
 
@@ -66,6 +66,7 @@ Used to build the source questionnaire with the provided questionnaire and optio
 | `readOnly?` | `boolean` |
 | `qItemOverrideComponents?` | `Record`\<`string`, `ComponentType`\<[`QItemOverrideComponentProps`](QItemOverrideComponentProps.md)\>\> |
 | `sdcUiOverrideComponents?` | `Record`\<`string`, `ComponentType`\<[`SdcUiOverrideComponentProps`](SdcUiOverrideComponentProps.md)\>\> |
+| `signal?` | `AbortSignal` |
 
 #### Returns
 
@@ -487,9 +488,9 @@ Used to update linked enableWhen items by updating a question with a new answer
 
 ### updateExpressions()
 
-> **updateExpressions**: (`updatedResponse`, `isInitialUpdate`) => `Promise`\<`void`\>
+> **updateExpressions**: (`updatedResponse`, `isInitialUpdate`, `signal?`) => `Promise`\<`void`\>
 
-Used to update all SDC expressions based on the updated questionnaire response, initialUpdate flag is to ensure formChangesHistory is not updated during the first update after form build
+Used to update all SDC expressions based on the updated questionnaire response, initialUpdate flag is to ensure formChangesHistory is not updated during the first update after form build. If the optional signal is aborted, it stops without writing further updates
 
 #### Parameters
 
@@ -497,6 +498,7 @@ Used to update all SDC expressions based on the updated questionnaire response, 
 | ------ | ------ |
 | `updatedResponse` | `QuestionnaireResponse` |
 | `isInitialUpdate` | `boolean` |
+| `signal?` | `AbortSignal` |
 
 #### Returns
 

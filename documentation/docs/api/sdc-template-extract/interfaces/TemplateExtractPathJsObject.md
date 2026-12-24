@@ -2,6 +2,12 @@
 
 ## Properties
 
+### contextName?
+
+> `optional` **contextName**: `string`
+
+***
+
 ### contextPathTuple
 
 > **contextPathTuple**: \[`string`, `string`\] \| `null`
