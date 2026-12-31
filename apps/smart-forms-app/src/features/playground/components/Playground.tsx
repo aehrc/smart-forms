@@ -306,7 +306,21 @@ function Playground() {
           : undefined
       });
 
-      responseToCompare = populateRes.populateResult?.populatedResponse ?? null;
+      // Without a comparison response, $extract would return everything, not only modified answers
+      if (!populateRes.populateSuccess || !populateRes.populateResult) {
+        setExtracting(false);
+        enqueueSnackbar(
+          'Modified-only extraction was not run: population failed, so there is nothing to compare against.',
+          {
+            variant: 'error',
+            preventDuplicate: true,
+            action: <CloseSnackbar variant="error" />
+          }
+        );
+        return;
+      }
+
+      responseToCompare = populateRes.populateResult.populatedResponse;
     }
 
     // Perform template-based extraction to get a transaction bundle
