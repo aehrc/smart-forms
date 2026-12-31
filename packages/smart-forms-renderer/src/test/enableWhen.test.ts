@@ -1508,6 +1508,13 @@ describe('enableWhen utils - Phase 1', () => {
       expect(check('=', { value: 5 }, { value: 5 })).toBe(true);
     });
 
+    it('does not match a coded unit with a missing unit', () => {
+      expect(check('=', kg(5), { value: 5 })).toBe(false);
+      expect(check('=', { value: 5 }, kg(5))).toBe(false);
+      expect(check('>', kg(5), { value: 6 })).toBe(false);
+      expect(check('!=', kg(5), { value: 5 })).toBe(true);
+    });
+
     it('does not treat an answer with a comparator as an exact value', () => {
       expect(check('=', kg(150), { ...kg(150), comparator: '<' })).toBe(false);
     });

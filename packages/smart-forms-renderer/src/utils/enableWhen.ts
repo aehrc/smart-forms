@@ -158,6 +158,11 @@ function quantityUnitsMatch(expected: Quantity, actual: Quantity): boolean {
     return expected.code === actual.code && expected.system === actual.system;
   }
 
+  // A coded unit cannot match a missing unit
+  if (expected.code !== undefined || actual.code !== undefined) {
+    return expected.unit !== undefined && expected.unit === actual.unit;
+  }
+
   return expected.unit === actual.unit;
 }
 
